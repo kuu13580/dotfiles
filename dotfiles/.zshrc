@@ -175,3 +175,6 @@ path=(
 
 #fnm
 eval "$(fnm env --use-on-cd --shell zsh)"
+
+# wto: Orca の worktree を選んで Claude を起動する
+[[ -f "${${(%):-%x}:A:h}/wto.zsh" ]] && source "${${(%):-%x}:A:h}/wto.zsh"
