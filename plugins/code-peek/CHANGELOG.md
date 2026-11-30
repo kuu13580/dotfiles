@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-11-30
+
+### Added
+
+- Orca の端末 (`TERM_PROGRAM=Orca`) では、返答中のリンク・`/peek` の一覧・`/peek <path>`・候補の選択から開くファイルを Orca のエディタに開く (`orca file open --line --focus`)。Orca で開けないファイル (worktree の外など) と候補が複数のときは pane に表示する
+
+### Fixed
+
+- `~/` で始まるパスが開けなかった。リンクの `file:~/...` を端末がカレントディレクトリ基準に解決していたため、ホームディレクトリの絶対パスに展開する
+
 ## [0.2.0] - 2026-10-07
 
 ### Added
