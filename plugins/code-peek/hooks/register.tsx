@@ -40,8 +40,12 @@ const refFrom = (s: string): Ref | undefined => {
   return m ? refOf(m) : PATH_ONLY.test(s) ? { path: s, line: 0 } : undefined
 }
 
-const toHref = (ref: Ref) =>
-  `file:${ref.path}${ref.line ? `#L${ref.line}` : ''}${ref.endLine ? `-L${ref.endLine}` : ''}`
+const expandHome = (path: string, home: string | undefined) =>
+  home && path.startsWith('~/') ? `${home.replace(/\/+$/, '')}${path.slice(1)}` : path
+
+// Expanded here because the terminal resolves `file:~/x` against the session directory.
+const toHref = (ref: Ref, home?: string) =>
+  `file:${expandHome(ref.path, home && encodeURI(home))}${ref.line ? `#L${ref.line}` : ''}${ref.endLine ? `-L${ref.endLine}` : ''}`
 
 export const parseHref = (href: string): Ref | undefined => {
   const m = /^file:(.+?)(?:#L(\d+)(?:-L(\d+))?)?$/.exec(href)
@@ -60,8 +64,9 @@ type Linked = { text: string; hrefs: string[]; refs: Ref[] }
 // Every redraw of the transcript re-renders each message, while a finished message's text never changes.
 const linked = new Map<string, Linked>()
 
-export const linkify = (text: string): Linked => {
-  const hit = linked.get(text)
+export const linkify = (text: string, home?: string): Linked => {
+  const key = `${home ?? ''}\0${text}`
+  const hit = linked.get(key)
   if (hit) return hit
   const refs = new Map<string, Ref>()
   const linkifySegment = (segment: string) =>
@@ -69,7 +74,7 @@ export const linkify = (text: string): Linked => {
       if (mdLink || url) return whole
       const ref = refFrom(code ? code.slice(1, -1) : whole)
       if (!ref) return whole
-      const href = toHref(ref)
+      const href = toHref(ref, home)
       refs.set(href, ref)
       return `[${whole}](${href})`
     })
@@ -79,7 +84,7 @@ export const linkify = (text: string): Linked => {
     .join('')
   const result = { text: out, hrefs: [...refs.keys()], refs: [...refs.values()] }
   if (linked.size >= 200) linked.delete(linked.keys().next().value!)
-  linked.set(text, result)
+  linked.set(key, result)
   return result
 }
 
@@ -121,12 +126,16 @@ const rootOf = ($: EngineInterface) => (repoRoot ??= git($, ['rev-parse', '--sho
 
 const under = (dir: string | undefined, path: string) => (dir && path.startsWith(`${dir}/`) ? path.slice(dir.length + 1) : path)
 
-const resolve = async ($: EngineInterface, ref: Ref): Promise<Candidate[]> => {
-  const [top, exists] = await Promise.all([rootOf($), $.fs.exists(ref.path)])
-  if (exists) return [{ file: ref.path, display: under(top, ref.path) }]
+const resolve = async ($: EngineInterface, written: Ref): Promise<Candidate[]> => {
+  const ref = { ...written, path: expandHome(written.path, await $.env.get('HOME')) }
+  const [top, exists, cwd] = await Promise.all([rootOf($), $.fs.exists(ref.path), $.session.cwd()])
+  if (exists) {
+    const file = ref.path.startsWith('/') ? ref.path : `${cwd}/${ref.path.replace(/^\.\//, '')}`
+    return [{ file, display: under(top, file) }]
+  }
   if (!top) return []
   // A pressed link comes back resolved against the session directory (`/cwd/api.ts`), so search by what was written.
-  const want = under(await $.session.cwd(), ref.path).replace(/^\.?\//, '')
+  const want = under(cwd, ref.path).replace(/^\.?\//, '')
   // A pathspec keeps the output small; listing every file overflows the 4 MiB stdout cap in large repos.
   const listed = await git($, ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', want, `:(glob)**/${want}`], top)
   const matches = [...new Set((listed ?? '').split('\0').filter(Boolean))].slice(0, MAX_CANDIDATES)
@@ -168,6 +177,22 @@ const show = async ($: EngineInterface, c: Candidate, ref: Ref) => {
   await setView($, { kind: 'code', ...c, line: ref.line, endLine, total: lines.length })
 }
 
+// Files outside Orca's worktrees fail to open, and a line past the end is left to the pane's error.
+const openInOrca = async ($: EngineInterface, c: Candidate, ref: Ref) => {
+  if ((await $.env.get('TERM_PROGRAM')) !== 'Orca') return false
+  if (ref.line > (await countLines($, c.file))) return false
+  try {
+    const r = await $.process.run(['orca', 'file', 'open', c.file,...(ref.line ? ['--line', String(ref.line)] : []), '--focus'], { timeoutMs: 10_000 })
+    return r.exitCode === 0
+  } catch {
+    return false
+  }
+}
+
+const open = async ($: EngineInterface, c: Candidate, ref: Ref) => {
+  if (!(await openInOrca($, c, ref))) await show($, c, ref)
+}
+
 const refKey = (r: Ref) => (r.line ? `${r.path}:${r.line}${r.endLine ? `-${r.endLine}` : ''}` : r.path)
 
 // Newest reply first; a ref already listed under a newer reply is dropped from the older ones.
@@ -193,6 +218,7 @@ export const topOf = (p: Pos, total: number, rows: number) => {
 
 export const peek = async ($: EngineInterface, ref: Ref) => {
   const found = await resolve($, ref)
+  if (found.length === 1 && (await openInOrca($, found[0]!, ref))) return
   if (found.length === 1) await show($, found[0]!, ref)
   else if (found.length === 0) await setView($, { kind: 'error', message: `${ref.path} に一致するファイルが見つかりません` })
   else await setView($, { kind: 'choose', ref, candidates: found })
@@ -203,7 +229,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'peek',
-      description: '直近の返答の参照一覧、または path:line のファイルを pane に表示する',
+      description: '直近の返答の参照一覧、または path:line のファイルを pane (Orca の端末では Orca のエディタ) に表示する',
       argumentHint: '[<path>:<line>[-<end>] | <path>#L<line>[-L<end>]]',
     })
     return next(e)
@@ -225,7 +251,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined && e.reason === 'answer') {
-      const { refs } = linkify(e.answer)
+      const { refs } = linkify(e.answer, await $.env.get('HOME'))
       if (refs.length > 0) await update($, recent, groups => addRecent(groups, refs))
     }
     return result
@@ -234,7 +260,7 @@ export const register: Register = on => {
   // Clicks only reach plugins in the fullscreen terminal; elsewhere the engine's own rendering is kept.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || !e.viewport?.isFullscreen) return next(e)
-    const linked = linkify(e.props.text)
+    const linked = linkify(e.props.text, await $.env.get('HOME'))
     if (linked.hrefs.length === 0) return next(e)
     const { Markdown } = $.ui.resolve(e)
     return (
@@ -296,7 +322,7 @@ export const register: Register = on => {
             <>
               <Text>{`${refKey(v.ref)} に一致するファイルが複数あります`}</Text>
               {v.candidates.map((c, i) => (
-                <Button key={`pick-${i}`} plain onPress={() => void show($, c, v.ref)}>
+                <Button key={`pick-${i}`} plain onPress={() => void open($, c, v.ref)}>
                   {c.display}
                 </Button>
               ))}

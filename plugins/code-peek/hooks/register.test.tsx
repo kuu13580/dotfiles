@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'claude-code/testing'
+import { describe, expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
@@ -9,7 +9,8 @@ const FILES: Record<string, string> = {
   '/repo/src/lib/api.ts': 'short\n',
 }
 
-const engine = (on: On) => {
+const engine = (on: On, env: Record<string, string> = {}, orca = { exitCode: 0, calls: [] as string[][] }) => {
+  mock.env(on, env)
   on('fs.exists', (_$, e) => ({ value: e.path in FILES }))
   on('fs.read', (_$, e) => {
     const text = FILES[e.path]
@@ -18,8 +19,12 @@ const engine = (on: On) => {
   })
   on('session.cwd', () => ({ value: '/repo' }))
   on('process.run', (_$, e) => {
-    const args = e.argv.slice(1).join(' ')
     const ok = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (e.argv[0] === 'orca') {
+      orca.calls.push([...e.argv])
+      return ok('', orca.exitCode)
+    }
+    const args = e.argv.slice(1).join(' ')
     if (args === 'rev-parse --show-toplevel') return ok('/repo\n')
     if (args.startsWith('ls-files')) {
       const want = e.argv[e.argv.indexOf('--') + 1]!
@@ -34,6 +39,7 @@ const engine = (on: On) => {
     const { Box } = $.ui.resolve(e)
     return <Box />
   })
+  return orca
 }
 
 const mountPane = ($: Engine, surface: 'terminal' | 'desktop' = 'terminal') =>
@@ -88,6 +94,13 @@ describe('linkify', () => {
     const r = linkify(src)
     expect(r.text).toBe(src)
     expect(r.hrefs).toEqual([])
+  })
+  test('expands ~/ to the home directory in the href only', () => {
+    const r = linkify('see ~/notes/a.md:3', '/home/u')
+    expect(r.hrefs).toEqual(['file:/home/u/notes/a.md#L3'])
+    expect(r.refs).toEqual([{ path: '~/notes/a.md', line: 3 }])
+    expect(linkify('see ~/a.md:3', '/Users/John Doe/').hrefs).toEqual(['file:/Users/John%20Doe/a.md#L3'])
+    expect(parseHref('file:/Users/John%20Doe/a.md#L3')).toEqual({ path: '/Users/John Doe/a.md', line: 3 })
   })
   test('parseHref round-trips', () => {
     expect(parseHref('file:src/a.ts#L12')).toEqual({ path: 'src/a.ts', line: 12 })
@@ -179,5 +192,76 @@ describe('pane', () => {
     await pane.press({ key: 'ref-0-0' })
     expect(await pane.find({ text: /^ src\/app\/api\.ts  \(1-29 \/ 100\)/ })).toBeDefined()
     expect(await pane.find({ type: 'Text', text: /▌/ })).toBe(undefined)
+  })
+})
+
+describe('orca', () => {
+  const ORCA = { TERM_PROGRAM: 'Orca', HOME: '/home/u' }
+
+  test('a click opens the resolved file in the Orca editor instead of the pane', async ($, on) => {
+    const orca = engine(on, ORCA)
+    const pane = await mountPane($)
+    const msg = await mountMessage($, 'the retry lives at `api.ts:50`')
+    await msg.press({ key: 'code-peek-refs', link: { href: 'file:api.ts#L50' } })
+    expect(orca.calls).toEqual([['orca', 'file', 'open', '/repo/src/app/api.ts', '--line', '50', '--focus']])
+    expect(await pane.find({ type: 'Code' })).toBe(undefined)
+  })
+
+  test('a ref from the list opens in Orca too, without --line when it has no line', async ($, on) => {
+    const orca = engine(on, ORCA)
+    await answer($, 'changed `src/app/api.ts`')
+    const pane = await mountPane($)
+    await pane.press({ key: 'ref-0-0' })
+    expect(orca.calls).toEqual([['orca', 'file', 'open', '/repo/src/app/api.ts', '--focus']])
+  })
+
+  test('falls back to the pane when Orca cannot open the file', async ($, on) => {
+    const orca = engine(on, ORCA, { exitCode: 1, calls: [] })
+    const pane = await mountPane($)
+    const msg = await mountMessage($, 'at `api.ts:50`')
+    await msg.press({ key: 'code-peek-refs', link: { href: 'file:api.ts#L50' } })
+    expect(orca.calls.length).toBe(1)
+    expect(await pane.find({ text: /^ src\/app\/api\.ts:50/ })).toBeDefined()
+  })
+
+  test('several candidates are listed in the pane, and the picked one opens in Orca', async ($, on) => {
+    const orca = engine(on, ORCA)
+    FILES['/repo/src/lib/api.ts'] = Array.from({ length: 100 }, () => 'x').join('\n')
+    try {
+      const pane = await mountPane($)
+      const msg = await mountMessage($, 'at `api.ts:50`')
+      await msg.press({ key: 'code-peek-refs', link: { href: 'file:api.ts#L50' } })
+      expect(orca.calls).toEqual([])
+      await pane.press({ key: 'pick-1' })
+      expect(orca.calls).toEqual([['orca', 'file', 'open', '/repo/src/lib/api.ts', '--line', '50', '--focus']])
+    } finally {
+      FILES['/repo/src/lib/api.ts'] = 'short\n'
+    }
+  })
+
+  test('a line past the end is left to the pane, which says so', async ($, on) => {
+    const orca = engine(on, ORCA)
+    const pane = await mountPane($)
+    const msg = await mountMessage($, 'at `src/app/api.ts:500`')
+    await msg.press({ key: 'code-peek-refs', link: { href: 'file:src/app/api.ts#L500' } })
+    expect(orca.calls).toEqual([])
+    expect(await pane.find({ text: /100 行しかありません/ })).toBeDefined()
+  })
+
+  test('outside Orca the pane is used and orca is never called', async ($, on) => {
+    const orca = engine(on, { HOME: '/home/u' })
+    const pane = await mountPane($)
+    const msg = await mountMessage($, 'at `api.ts:50`')
+    await msg.press({ key: 'code-peek-refs', link: { href: 'file:api.ts#L50' } })
+    expect(orca.calls).toEqual([])
+    expect(await pane.find({ text: /^ src\/app\/api\.ts:50/ })).toBeDefined()
+  })
+
+  test('a ~/ ref from the list is found under the home directory', async ($, on) => {
+    engine(on, { HOME: '/repo' })
+    await answer($, 'see ~/src/app/api.ts:50')
+    const pane = await mountPane($)
+    await pane.press({ key: 'ref-0-0' })
+    expect(await pane.find({ text: /^ src\/app\/api\.ts:50/ })).toBeDefined()
   })
 })
