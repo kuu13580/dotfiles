@@ -10,7 +10,6 @@ Claude Code 用のプラグイン・ルール資産 (`plugins/`, `CLAUDE.md`) �
 | `skills.json` | `plugins/*/skills` を直接マウントする設定 | `~/.gemini/config/skills.json` |
 | `hooks.json` | Antigravity ライフサイクルフック定義 | `~/.gemini/config/hooks.json` |
 | `scripts/prepare-context-hook.sh` | `PreInvocation` 用コンテキスト注入アダプタ | — |
-| `scripts/guard-worktree.sh` | `PreToolUse` 用 git worktree 直接操作ガード | — |
 
 ## セットアップ
 

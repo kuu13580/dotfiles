@@ -152,10 +152,6 @@ function gh-needs-action() {
   '
 }
 
-# wt-manager: load worktree helper functions from same directory as this .zshrc
-# (works through symlinks; ${${(%):-%x}:A:h} = resolved absolute dir of this file)
-[[ -f "${${(%):-%x}:A:h}/wt.zsh" ]] && source "${${(%):-%x}:A:h}/wt.zsh"
-
 # Claude Code
 # - FORCE_HYPERLINK: OSC 8 の端末検出をバイパスして footer PR バッジ等を常に clickable にする
 #   (Windows Terminal 等で auto-detect 外れ対策。非対応端末で escape が生文字化するなら外す)

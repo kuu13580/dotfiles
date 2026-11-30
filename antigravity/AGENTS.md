@@ -28,6 +28,3 @@
 
 ### 成果物 (Artifact) の出力
 成果物を Artifact として出力する指示（`explain-change` スキル等）がある場合は、Antigravity の Artifact ディレクトリ（`<appDataDir>/brain/<conversation-id>/`）に出力し、ユーザーが閲覧できるようにリンクを提示すること。
-
-### Worktree 管理 (`wt-manager`)
-Git worktree を作成・削除する際は、`git worktree add` / `remove` の直接実行を避け、`wt new` / `wt rm` コマンドを使用すること。
