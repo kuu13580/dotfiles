@@ -1,5 +1,7 @@
 # wt-manager
 
+> **DEPRECATED (2026-11-30)**: worktree の作成・管理を Orca で代替できるため marketplace から除外。実体の `wt.zsh` も dotfiles から削除済みで、このプラグインは参照・復活用に保管。
+
 git worktree を fzf ベースの `wt` 系コマンドで管理するプラグインです。各 worktree の「何用か」を `git config --worktree wt.description` に記録し、`git worktree list` だけでは分からない用途を一覧・プレビューできます。Claude Code Agent View での並列セッション運用を前提に設計しています。
 
 ## 構成

@@ -77,23 +77,6 @@ Powerlevel10kの表示に必要。[こちら](https://github.com/romkatv/powerle
 "terminal.integrated.fontFamily": "MesloLGS NF"
 ```
 
-## worktree 管理 (`wt`)
-
-`dotfiles/wt.zsh` は git worktree を fzf ベースの `wt` 系コマンドで管理する zsh 関数群。`.zshrc` 末尾から相対パスで source される (`~/.zshrc` の symlink を `:A` で解決し同居する `wt.zsh` を読むため、専用 symlink は不要)。
-
-| コマンド                                    | 用途                                       |
-| ------------------------------------------- | ------------------------------------------ |
-| `wt`                                        | fzf で選択 → エディタ (code/zed) で開く     |
-| `wt new -b <branch> <dir> [base] [-d desc]` | 新規作成 + 用途 (description) を記録        |
-| `wt ls`                                      | 用途付き一覧                               |
-| `wt set` / `wt rm`                           | 用途の編集 / worktree 削除 (fzf)           |
-| `wt claude [-t [task]]`                      | `claude --bg` で起動 (既定 idle、`-t` でタスク投入) |
-| `wt cd [<name>]`                             | worktree へ `cd`                           |
-
-各 worktree の「何用か」は `git config --worktree wt.description` に保存。全コマンドの詳細は `wt help`、運用ルール (Claude 連携含む) は [wt-manager プラグイン](https://github.com/m-tojo-safie/m-tojo-marketplace/tree/main/plugins/wt-manager) を参照。
-
-テスト: `zsh dotfiles/wt.test.zsh`
-
 ## Claude Code プラグイン
 
 `plugins/` に個人用の Claude Code プラグインを置き、`.claude-plugin/marketplace.json` でマーケットプレイスとして束ねる。
@@ -115,8 +98,6 @@ Windows Terminal は Shift+Enter を Enter と区別して送らないため、`
 | -------------------- | ---------------------------------------------------- |
 | `dotfiles/.zshrc`    | Zsh設定 (oh-my-zsh + powerlevel10k)                  |
 | `dotfiles/.p10k.zsh` | Powerlevel10kプロンプト設定                          |
-| `dotfiles/wt.zsh`    | git worktree 管理関数 (`wt` 系、`.zshrc` から source) |
-| `dotfiles/wt.test.zsh` | `wt.zsh` のテストスイート                          |
 | `.wslconfig`         | WSL2設定 (`C:\Users\<user>\.wslconfig` に手動コピー) |
 | `config`             | SSH configテンプレート (手動コピー)                  |
 | `custom_keymap.txt`  | Google日本語入力カスタムキーマップ                   |
