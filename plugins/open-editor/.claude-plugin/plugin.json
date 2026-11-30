@@ -1,0 +1,6 @@
+{
+  "name": "open-editor",
+  "description": "/open でセッションの worktree を code / zed で開く mod",
+  "version": "1.0.0",
+  "author": { "name": "m-tojo" }
+}

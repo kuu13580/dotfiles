@@ -86,6 +86,14 @@ Powerlevel10kの表示に必要。[こちら](https://github.com/romkatv/powerle
 
 各プラグインの概要は [plugins/README.md](plugins/README.md) を参照。
 
+## Orca の worktree で Claude を起動 (`wto`)
+
+`dotfiles/wto.zsh` の `wto [-r <repo>] [<query>]` は、Orca の worktree を fzf で選び、`orca agent launch --agent claude --focus` で Claude を起動する。`.zshrc` 末尾から source される。
+
+- `-r <repo>`: REPO 列で絞る (`-r .` は今いるディレクトリのリポジトリ)。`<query>`: fzf の初期クエリ
+- Orca CLI は `$ORCA_CLI_COMMAND` → `~/.orca/cli/bin/orca` の順に探す (Linux の素の `orca` は画面読み上げのことがあるため使わない)
+- 依存: fzf / jq / column。テスト: `zsh dotfiles/wto.test.zsh`
+
 ## Windows Terminal キー設定
 
 Windows Terminal は Shift+Enter を Enter と区別して送らないため、`windows-terminal.json` の内容を Windows Terminal の `settings.json` の `actions` / `keybindings` に手動でマージする (Shift+Enter で `ESC[13;2u` を送り、Claude Code で改行になる)。
@@ -109,3 +117,5 @@ Windows Terminal は Shift+Enter を Enter と区別して送らないため、`
 | `setup-claude.sh`    | `claude/settings.base.json` を `~/.claude/settings.json` にマージ |
 | `claude/`            | Claude Code ユーザー設定のベース                    |
 | `windows-terminal.json` | Windows Terminal 設定の差分 (手動マージ)          |
+| `dotfiles/wto.zsh`   | Orca の worktree を選んで Claude を起動 (`wto`、`.zshrc` から source) |
+| `dotfiles/wto.test.zsh` | `wto.zsh` のテスト                               |
