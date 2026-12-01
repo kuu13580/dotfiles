@@ -27,8 +27,8 @@ bash ${CLAUDE_PLUGIN_ROOT}/skills/review-response/scripts/fetch-pr-feedback.sh [
 | 3 | 未解決の指摘が無い (伝えて終了) |
 | 4 | カレントブランチから PR を特定できない (PR 番号の指定を促す) |
 
-- `threads`: 未解決のスレッド。`last_by_me: true` は返信済みで相手の反応待ちなので対象から外す
-- `review_bodies` / `pr_comments`: レビュー本文と PR へのコメント。`answered: true` (元の URL を含む返信を自分が PR コメントしている) は対応済みとして外す。bot の要約・CI の結果報告など、対応を求めていないものも外す
+- `threads`: 未解決のスレッド。`replied: true` は返信済みで相手の反応待ちなので対象から外す。`own: true` は自分が立てたスレッド (自分が PR をレビューして書いた指示) で、他の指摘と同じく対応する
+- `review_bodies` / `pr_comments`: レビュー本文と PR へのコメント。レビュー本文には自分が送ったもの (指示) も入る。`answered: true` (元の URL を含む返信を自分が PR コメントしている) は対応済みとして外す。bot の要約・CI の結果報告など、対応を求めていないものも外す
 - `body_file` がある本文は長いので途中で切ってある。全文はそのファイルにある (bot のレビュー本文には、行コメントにしなかった軽微な指摘がまとめて入っていることが多い)
 - スレッドの `comments_truncated: true` は会話が 50 件を超えて途中が欠けている。最新の発言は `last_comment` にある
 - `threads_truncated: true` ならスレッドが 100 件を超えて取り切れていない。その旨を報告に書く (この場合は exit 3 にならない)
@@ -92,10 +92,10 @@ Step 7 の push に失敗して再開するときは、HEAD が `pr.head_oid` �
 
 ユーザーが返信案と push を承認するまで、コミット・push・返信をしない。bot への返信の文面は、push の承認に含めて個別の承認を要らないものとする。承認されたら次の順に行う:
 
-1. **コミット**: `human_reviewed: true` (人のレビュー済み) なら追加 commit。未レビューなら amend / fixup してよい。コミットメッセージはリポジトリの慣例に合わせる。修正が無い (質問への回答だけ・全件見送り) ときはコミットしない
+1. **コミット**: `human_reviewed: true` (人のレビュー済み。自分のレビューは draft でない PR のときだけ数える) なら追加 commit。未レビューなら amend / fixup してよい。コミットメッセージはリポジトリの慣例に合わせる。修正が無い (質問への回答だけ・全件見送り) ときはコミットしない
 2. **push**: 手元に未 push の commit が無ければ飛ばして返信へ進む。push 先は PR の head を明示する (`git push <remote> HEAD:<pr.head>`。`<remote>` は `pr.head_repo` を指す remote)。amend した場合だけ `--force-with-lease`。push に失敗したら返信はせず、作った commit と残りの手順 (push・返信・再レビュー依頼) を伝えて止まる。再開するときは commit を作り直さず push からやり直す
-3. **返信**: スレッドには `bash ${CLAUDE_PLUGIN_ROOT}/scripts/reply-thread.sh <PR> <reply_to_comment_id> <本文ファイル>`。レビュー本文と PR コメントへの返信は `gh pr comment <PR> --body-file <本文ファイル>` で、冒頭に相手と元の指摘の URL (`url`) と要約を書く (次回の取得で、URL を含む返信がある指摘を対応済みとみなすため)
-4. **再レビュー依頼**: 依頼の直前に `gh pr view <PR> --json reviews,reviewRequests` で最新の状態を取り直す。今回対応した指摘を出した人 (bot を除く) のうち、最新のレビューが APPROVED の人を外して `gh pr edit <PR> --add-reviewer <login>,...` で依頼する。記録上の「再レビュー待ち」は古い可能性があるため根拠にしない
+3. **返信**: スレッドには `bash ${CLAUDE_PLUGIN_ROOT}/scripts/reply-thread.sh <PR> <reply_to_comment_id> <本文ファイル>` (返信に目印を付け、自分のスレッドで指示と返信を見分けるため、他の方法で返信しない)。レビュー本文と PR コメントへの返信は `gh pr comment <PR> --body-file <本文ファイル>` で、冒頭に相手と元の指摘の URL (`url`) と要約を書く (次回の取得で、URL を含む返信がある指摘を対応済みとみなすため)
+4. **再レビュー依頼**: 依頼の直前に `gh pr view <PR> --json reviews,reviewRequests` で最新の状態を取り直す。今回対応した指摘を出した人 (bot と自分を除く) のうち、最新のレビューが APPROVED の人を外して `gh pr edit <PR> --add-reviewer <login>,...` で依頼する。記録上の「再レビュー待ち」は古い可能性があるため根拠にしない
 
 ## Step 8: 報告する
 

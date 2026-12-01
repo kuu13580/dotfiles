@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-01
+
+### Fixed
+
+- review-response / detect-state: 自分の PR に自分で付けたレビュー (行コメント・レビュー本文) を指摘として拾わなかった。自分が立てたスレッドは、最後の発言が `reply-thread.sh` の目印 `<!-- review-kit -->` 付きの返信のときだけ返信済みとする (指示と返信が同じアカウントから出るため)。自分の下書き (PENDING) は指摘にも返信にも数えない
+
+### Changed
+
+- reply-thread.sh: 返信の末尾に目印 `<!-- review-kit -->` を付ける (pr-review の返信にも付く)。目印と返信済みの判定は `scripts/review-kit.jq` に置く
+- review-response: `threads[].last_by_me` を `replied` に置き換え、自分が立てたスレッドかを示す `own` を追加。再レビュー依頼から自分を外す
+- review-response: draft でない PR に自分のレビュー (自分が立てたスレッドか本文のあるレビュー) があれば `human_reviewed` とし、amend せず追加 commit にする
+
 ## [0.1.2] - 2026-11-26
 
 ### Fixed
