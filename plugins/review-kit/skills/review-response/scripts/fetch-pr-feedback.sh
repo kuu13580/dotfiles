@@ -39,7 +39,7 @@ query($owner:String!,$name:String!,$number:Int!){
       reviewThreads(first:100){ pageInfo { hasNextPage } nodes {
         id isResolved isOutdated path line originalLine
         comments(first:50){ totalCount nodes { databaseId state author { __typename login } body createdAt } }
-        last: comments(last:1){ nodes { state author { __typename login } body createdAt } }
+        last: comments(last:5){ nodes { state author { __typename login } body createdAt } }
       } }
       latestReviews(first:50){ nodes { author { __typename login } state submittedAt } }
       reviewRequests(first:30){ nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { slug } } } }
@@ -69,21 +69,23 @@ out=$(echo "$raw" | jq -L "$(dirname "$0")/../../../scripts" --arg me "$me" --ar
           base: $pr.baseRefName},
      threads_truncated: $pr.reviewThreads.pageInfo.hasNextPage,
      # 人のレビューが1件でもあれば、修正は amend せず追加 commit にする (latestReviews はレビュアーごとの最新なので件数で漏れにくい)。
-     # 自分のレビューは draft でなくなってから数える。Claude のスレッド返信も自分名義のレビューになるため、自分が立てたスレッドか本文のあるレビューで判定する
+     # 自分のレビューは draft でなくなってから数える。Claude のスレッド返信も自分名義のレビューになるため、自分が立てたスレッドか本文のあるレビューで判定する。
+     # スレッドを取り切れないときは自分のスレッドを見落とすので、レビュー済みとみなす
      human_reviewed: (([$pr.latestReviews.nodes[] | select(.author.login != $me and .author.login != $pr.author.login)
                         | select(.author | bot | not)] | length > 0)
                       or (($pr.isDraft | not)
-                          and (any($pr.reviewThreads.nodes[].comments.nodes[0]; .author.login == $me and .state != "PENDING")
+                          and ($pr.reviewThreads.pageInfo.hasNextPage
+                               or any($pr.reviewThreads.nodes[].comments.nodes[0]; .author.login == $me and .state != "PENDING")
                                or any($bodies[0].review_bodies[]; .author == $me)))),
      threads: [$pr.reviewThreads.nodes[] | select(.isResolved | not) | select(.comments.nodes[0].state != "PENDING")
-       | (.comments.nodes[0].author.login == $me) as $own
+       | (.comments.nodes[0].author.login == $me) as $own | (.last.nodes | last_submitted) as $last
        | {id, path, line: (.line // .originalLine), is_outdated: .isOutdated,
           reply_to_comment_id: .comments.nodes[0].databaseId,
           author: (.comments.nodes[0].author | who), is_bot: (.comments.nodes[0].author | bot), own: $own,
-          replied: (.last.nodes[0] | replied($me; $own)),
+          replied: ($last | replied($me; $own)),
           comments_truncated: (.comments.totalCount > (.comments.nodes | length)),
-          comments: [.comments.nodes[] | {author: (.author | who), body, at: .createdAt}],
-          last_comment: (.last.nodes[0] | {author: (.author | who), body, at: .createdAt})}],
+          comments: [.comments.nodes[] | {author: (.author | who), body, at: .createdAt, pending: (.state == "PENDING")}],
+          last_comment: ($last // .last.nodes[-1] | {author: (.author | who), body, at: .createdAt})}],
      review_bodies: $bodies[0].review_bodies,
      pr_comments: $bodies[0].pr_comments,
      latest_reviews: [$pr.latestReviews.nodes[] | {author: (.author | who), is_bot: (.author | bot), state, at: .submittedAt}],

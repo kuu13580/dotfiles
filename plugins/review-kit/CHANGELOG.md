@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - reply-thread.sh: 返信の末尾に目印 `<!-- review-kit -->` を付ける (pr-review の返信にも付く)。目印と返信済みの判定は `scripts/review-kit.jq` に置く
 - review-response: `threads[].last_by_me` を `replied` に置き換え、自分が立てたスレッドかを示す `own` を追加。再レビュー依頼から自分を外す
-- review-response: draft でない PR に自分のレビュー (自分が立てたスレッドか本文のあるレビュー) があれば `human_reviewed` とし、amend せず追加 commit にする
+- review-response: draft でない PR に自分のレビュー (自分が立てたスレッドか本文のあるレビュー) があるか、スレッドを取り切れないときは `human_reviewed` とし、amend せず追加 commit にする
+- 移行: 0.1.2 以前に自分が立てたスレッドへ返した返信には目印が無いため、未返信として出る (0.1.2 以前は自分のスレッドを対応の対象にしていなかったので、通常は該当しない)
 
 ## [0.1.2] - 2026-11-26
 

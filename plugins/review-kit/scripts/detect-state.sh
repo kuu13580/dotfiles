@@ -50,7 +50,7 @@ query($owner:String!,$name:String!,$number:Int!){
       commits(last:1){ nodes { commit { committedDate } } }
       reviewThreads(first:100){ pageInfo { hasNextPage } nodes { isResolved
         first: comments(first:1){ nodes { author { login } state } }
-        last: comments(last:1){ nodes { author { login } state body } } } }
+        last: comments(last:5){ nodes { author { login } state body } } } }
       latestReviews(first:30){ nodes { state submittedAt author { login } } }
       pending: reviews(states:[PENDING], first:1){ totalCount }
     }
@@ -61,7 +61,7 @@ query($owner:String!,$name:String!,$number:Int!){
     | {repo: $repo, number, url, state, is_draft: .isDraft, author: (.author.login // "ghost"),
        is_mine: (.author.login == $me),
        unresolved_feedback: [.reviewThreads.nodes[] | select(.isResolved | not) | select(.first.nodes[0].state != "PENDING")
-         | (.first.nodes[0].author.login == $me) as $own | select(.last.nodes[0] | replied($me; $own) | not)]
+         | (.first.nodes[0].author.login == $me) as $own | select(.last.nodes | last_submitted | replied($me; $own) | not)]
          | length,
        threads_truncated: .reviewThreads.pageInfo.hasNextPage,
        # head の commit より後に出た変更要求だけを未対応とみなす (前のものは修正済みで再レビュー待ちの可能性が高い)
