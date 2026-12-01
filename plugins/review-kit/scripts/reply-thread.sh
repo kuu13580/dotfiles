@@ -17,6 +17,6 @@ else
   echo "引数の形式が不正です: '$target'" >&2; exit 1
 fi
 
-jq -n --rawfile body "$body_file" '{body: $body}' \
+jq -n -L "$(dirname "$0")" --rawfile body "$body_file" 'include "review-kit"; {body: ($body + "\n\n" + reply_marker)}' \
   | gh api --method POST "/repos/$repo/pulls/$number/comments/$comment_id/replies" --input - \
   | jq '{id, html_url, created_at}'

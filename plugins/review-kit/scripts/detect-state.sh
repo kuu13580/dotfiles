@@ -49,19 +49,20 @@ query($owner:String!,$name:String!,$number:Int!){
       number url state isDraft author { login }
       commits(last:1){ nodes { commit { committedDate } } }
       reviewThreads(first:100){ pageInfo { hasNextPage } nodes { isResolved
-        first: comments(first:1){ nodes { author { login } } }
-        last: comments(last:1){ nodes { author { login } } } } }
+        first: comments(first:1){ nodes { author { login } state } }
+        last: comments(last:5){ nodes { author { login } state body } } } }
       latestReviews(first:30){ nodes { state submittedAt author { login } } }
       pending: reviews(states:[PENDING], first:1){ totalCount }
     }
   }
 }' 2>"$errf") || { echo "PR の取得に失敗しました: $(head -3 "$errf")" >&2; exit 1; }
-  pr=$(echo "$raw" | jq --arg me "$me" --arg repo "$repo" '.data.repository.pullRequest
+  pr=$(echo "$raw" | jq -L "$(dirname "$0")" --arg me "$me" --arg repo "$repo" 'include "review-kit";
+    .data.repository.pullRequest
     | {repo: $repo, number, url, state, is_draft: .isDraft, author: (.author.login // "ghost"),
        is_mine: (.author.login == $me),
-       # 最後の発言が自分のスレッドは返信済みとして数えない
-       unresolved_feedback: [.reviewThreads.nodes[] | select(.isResolved | not)
-         | select(.first.nodes[0].author.login != $me) | select(.last.nodes[0].author.login != $me)] | length,
+       unresolved_feedback: [.reviewThreads.nodes[] | select(.isResolved | not) | select(.first.nodes[0].state != "PENDING")
+         | (.first.nodes[0].author.login == $me) as $own | select(.last.nodes | last_submitted | replied($me; $own) | not)]
+         | length,
        threads_truncated: .reviewThreads.pageInfo.hasNextPage,
        # head の commit より後に出た変更要求だけを未対応とみなす (前のものは修正済みで再レビュー待ちの可能性が高い)
        changes_requested: (.commits.nodes[0].commit.committedDate as $head_at
@@ -70,7 +71,7 @@ query($owner:String!,$name:String!,$number:Int!){
        my_pending_review: (.pending.totalCount > 0)}')
 fi
 
-# 行スレッドに指摘が無い自分の PR でも、人がレビュー本文や PR コメントで修正を頼んでいることがある。
+# 行スレッドに指摘が無い自分の PR でも、レビュー本文 (自分のものを含む) や人の PR コメントで修正を頼んでいることがある。
 # changes_requested と同じく head の commit より後のものだけを数え、bot (要約が大半)・APPROVED・DISMISSED は数えない。
 # 取得に失敗しても判定は止めず、open_review_bodies を null にして理由に添える
 open_bodies=null; bodies_error=""
@@ -106,7 +107,7 @@ jq -n --arg me "$me" --argjson in_git "$in_git" --arg branch "$branch" --arg def
         (if ($pr.unresolved_feedback + $pr.changes_requested) > 0
          then ["review-response", "自分の PR に未解決の指摘がある"]
          elif $pr.threads_truncated then ["review-response", "スレッドが 100 件を超えて取り切れず、未解決の指摘が無いと言い切れない"]
-         elif ($open_bodies // 0) > 0 then ["review-response", "head の commit より後の人のレビュー本文・PR コメントに未返信のものがある"]
+         elif ($open_bodies // 0) > 0 then ["review-response", "head の commit より後のレビュー本文 (自分のものを含む)・人の PR コメントに未返信のものがある"]
          elif $bodies_error != "" then ["self-review", "行スレッドに未解決の指摘は無い (レビュー本文・PR コメントは取得できず未確認: " + $bodies_error + ")"]
          else ["self-review", "自分の PR で、未解決の指摘は無い"] end)
       elif $pr.my_pending_review then ["check-review-validity", "他人の PR に未 submit の下書きレビューがある"]
