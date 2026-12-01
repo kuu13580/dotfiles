@@ -152,6 +152,15 @@ function gh-needs-action() {
   '
 }
 
+# ghq で clone したリポジトリを fzf で選んで移動する
+function repo() {
+  local cmd dir
+  for cmd in ghq fzf; do
+    (( $+commands[$cmd] )) || { print -u2 "repo: $cmd が見つかりません"; return 1 }
+  done
+  dir=$(ghq list -p | fzf --query="$*" --select-1 --exit-0) && cd "$dir"
+}
+
 # Claude Code
 # - FORCE_HYPERLINK: OSC 8 の端末検出をバイパスして footer PR バッジ等を常に clickable にする
 #   (Windows Terminal 等で auto-detect 外れ対策。非対応端末で escape が生文字化するなら外す)

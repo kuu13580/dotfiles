@@ -94,6 +94,13 @@ Powerlevel10kの表示に必要。[こちら](https://github.com/romkatv/powerle
 - Orca CLI は `$ORCA_CLI_COMMAND` → `~/.orca/cli/bin/orca` の順に探す (Linux の素の `orca` は画面読み上げのことがあるため使わない)
 - 依存: fzf / jq / column。テスト: `zsh dotfiles/wto.test.zsh`
 
+## リポジトリの置き場所 (ghq)
+
+本体は `ghq get <owner>/<repo>` で `~/src/github.com/<owner>/<repo>` に clone し (`ghq.root` は `setup-git.sh` で設定)、`orca repo add --path <clone先>` で Orca に登録する。
+
+- Orca は worktree を `~/orca/workspaces/<本体のフォルダ名>/` に切る。ghq ならフォルダ名がリポジトリ名になるので、owner 違いの同名リポジトリ以外は混ざらない
+- `repo [<query>]`: ghq のリポジトリを fzf で選んで `cd` する (`.zshrc`)。ghq 管理外 (`~/src` の外) のリポジトリは出ない
+
 ## Windows Terminal キー設定
 
 Windows Terminal は Shift+Enter を Enter と区別して送らないため、`windows-terminal.json` の内容を Windows Terminal の `settings.json` の `actions` / `keybindings` に手動でマージする (Shift+Enter で `ESC[13;2u` を送り、Claude Code で改行になる)。

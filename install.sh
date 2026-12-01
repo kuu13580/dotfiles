@@ -67,8 +67,9 @@ fi
 
 # zshプラグインのインストール
 echo "🔌 zshプラグインをインストール中..."
-git clone https://github.com/MichaelAquilina/zsh-you-should-use.git ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/you-should-use
-git clone https://github.com/zsh-users/zsh-autosuggestions ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zsh-autosuggestions
+ZSH_PLUGINS_DIR="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins"
+[ -d "$ZSH_PLUGINS_DIR/you-should-use" ] || git clone https://github.com/MichaelAquilina/zsh-you-should-use.git "$ZSH_PLUGINS_DIR/you-should-use"
+[ -d "$ZSH_PLUGINS_DIR/zsh-autosuggestions" ] || git clone https://github.com/zsh-users/zsh-autosuggestions "$ZSH_PLUGINS_DIR/zsh-autosuggestions"
 echo "✅ zshプラグインをインストールしました"
 
 # GitHub CLIのインストール
@@ -98,6 +99,20 @@ sudo -E apt install -y \
     stun-client \
     unzip zip
 echo "✅ 開発ツール・フォントをインストールしました"
+
+# ghqのインストール (clone 先は setup-git.sh の ghq.root)
+echo "📦 ghqをインストール中..."
+if ! command -v ghq &> /dev/null && [ ! -x "$HOME/.local/bin/ghq" ]; then
+    GHQ_TMP="$(mktemp -d)"
+    curl -fsSL -o "$GHQ_TMP/ghq.zip" "https://github.com/x-motemen/ghq/releases/latest/download/ghq_linux_$(dpkg --print-architecture).zip"
+    unzip -q "$GHQ_TMP/ghq.zip" -d "$GHQ_TMP"
+    mkdir -p "$HOME/.local/bin"
+    install -m 755 "$GHQ_TMP"/ghq_linux_*/ghq "$HOME/.local/bin/ghq"
+    rm -rf "$GHQ_TMP"
+    echo "✅ ghqをインストールしました"
+else
+    echo "✅ ghqは既にインストール済みです"
+fi
 
 # fnmのインストール
 echo "📦 fnm (Fast Node Manager) をインストール中..."
