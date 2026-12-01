@@ -13,6 +13,7 @@ git config --global core.editor "code --wait"
 git config --global init.defaultBranch main
 git config --global rerere.enabled true
 git config --global submodule.recurse true
+git config --global ghq.root "$HOME/src"
 
 # エイリアス
 git config --global alias.bclean '!f() { \
