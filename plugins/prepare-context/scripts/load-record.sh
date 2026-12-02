@@ -15,9 +15,10 @@ CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null) || CWD=""
 
 [ -n "$CWD" ] && cd "$CWD" 2>/dev/null
 
-KEY=$("${CLAUDE_PLUGIN_ROOT}/scripts/resolve-key.sh") || exit 0
-DIR="$HOME/.claude/contexts/$KEY"
-RECORD="$DIR/CONTEXT.md"
+. "$(dirname "$0")/lib.sh"
+pc_resolve || exit 0
+
+WHEN=$(pc_when)
 
 # set-key.sh 導入前 (v0.3.x 以前) に設定したキーは紐付けが無く、複製と区別できないため無視される
 legacy_key=$(git config prepare-context.key 2>/dev/null) || legacy_key=""
@@ -27,8 +28,7 @@ if [ -n "$legacy_key" ] && [ -z "$(git config prepare-context.keyOwner 2>/dev/nu
 fi
 
 if [ ! -f "$RECORD" ]; then
-  printf 'prepare-context: `%s` の引き継ぎ記録はまだありません。設計が固まった時点で `/prepare-context 設計` を実行し、%s に書き出してください。\n' \
-    "$KEY" "$RECORD"
+  printf 'prepare-context: `%s` の引き継ぎ記録はまだありません。\n%s\n' "$KEY" "$WHEN"
   exit 0
 fi
 
@@ -40,6 +40,8 @@ if [ "$bytes" -gt "$MAX_BYTES" ]; then
   printf '\n---\nprepare-context: 記録が警報水準を超過 (%s / %s bytes)。上限ではなく、ログへの変質の合図。次の更新時に以下だけ点検し、該当が無ければそのままでよい。\n- 決着した調査の現在地 → 結論を事実に残し、現在地は CONTEXT.archive.md へ\n- 撤回・置き換えた決定 → archive へ\n- 探索の経路・生ログ → 取り除く\n- 同じ論点の食い違い → 事実・状態は今の値に書き換え、旧い決定は archive へ\n- 完了したタスク (マージ済みなど) → ユーザーに確認のうえディレクトリごと削除\n現役の根拠は archive へ移さない (注入されなくなる)。要約で縮めない。迷ったら残す。\n' \
     "$bytes" "$MAX_BYTES"
 fi
+
+printf '\n---\n%s\n' "$WHEN"
 
 if [ "$SOURCE" = "compact" ]; then
   printf '\n---\nprepare-context: 直前に compact が発生しました。上の記録と圧縮サマリを突き合わせ、記録に無い決定・確認した事実があれば、作業を再開する前に `/prepare-context <フェーズ>` で追記してください。\n'
