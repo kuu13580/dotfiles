@@ -17,6 +17,8 @@ Claude Code 用のプラグインと共通ルール (`plugins/`, `agents/AGENTS.
 ./agents/setup-antigravity.sh
 ```
 
+`~/dotfiles` 以外に置いたときは、パスを置き換えたコピーを `~/.gemini/config/` に生成する。`antigravity/` のファイルを直したら再実行する。
+
 ## 設計方針
 
 - **Single Source of Truth**: スキル本体やルールは複製せず、`skills.json` と symlink で dotfiles 側を直接参照。

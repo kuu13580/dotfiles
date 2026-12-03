@@ -17,10 +17,24 @@ source "$DOTFILES_DIR/agents/setup-lib.sh"
 # 配置先が ~/dotfiles 以外（devcontainer等）の場合はパスを適応
 if [ "$DOTFILES_DIR" != "$HOME/dotfiles" ]; then
     for f in AGENTS.md skills.json hooks.json; do
+        dst="$GEMINI_CONFIG_DIR/$f"
+        temp_file=$(mktemp)
+        sed "s|~/dotfiles|$DOTFILES_DIR|g" "$DOTFILES_DIR/antigravity/$f" > "$temp_file"
+        if [ -f "$dst" ] && [ ! -L "$dst" ] && cmp -s "$temp_file" "$dst"; then
+            rm "$temp_file"
+            echo "✅ $f は既に最新です"
+            continue
+        fi
         # 前回のリンクが残っていると、リンク先 (リポジトリのファイル) を書き換えてしまう
-        if [ -L "$GEMINI_CONFIG_DIR/$f" ]; then rm "$GEMINI_CONFIG_DIR/$f"; fi
-        sed "s|~/dotfiles|$DOTFILES_DIR|g" "$DOTFILES_DIR/antigravity/$f" > "$GEMINI_CONFIG_DIR/$f"
-        echo "✅ $f を配置先に合わせて生成しました"
+        if [ -L "$dst" ]; then
+            rm "$dst"
+        elif [ -e "$dst" ]; then
+            mv "$dst" "${dst}.backup.$(date +%Y%m%d_%H%M%S)"
+            echo "📋 既存の $f をバックアップしました"
+        fi
+        mv "$temp_file" "$dst"
+        chmod 644 "$dst"
+        echo "✅ $f を配置先に合わせて生成しました (antigravity/ を直したら再実行する)"
     done
 else
     link_config "$DOTFILES_DIR/antigravity/AGENTS.md" "$GEMINI_CONFIG_DIR/AGENTS.md"

@@ -5,7 +5,7 @@
 set -e
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OPENCODE_DIR="$HOME/.config/opencode"
+OPENCODE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
 CONFIG_FILE="$OPENCODE_DIR/opencode.json"
 
 source "$DOTFILES_DIR/agents/setup-lib.sh"
@@ -20,28 +20,39 @@ link_plugin_skills "$DOTFILES_DIR" "$OPENCODE_DIR/skills"
 
 rules="$(dotfiles_path opencode/rules.md)"
 
-if [ -f "$OPENCODE_DIR/opencode.jsonc" ] && [ ! -f "$CONFIG_FILE" ]; then
-    echo "⚠️  opencode.jsonc はコメントを含むため自動で書き換えません。\"instructions\" に \"$rules\" を足してください"
-else
-    existed=false
-    if [ -f "$CONFIG_FILE" ]; then
-        existed=true
-    else
-        echo '{ "$schema": "https://opencode.ai/config.json" }' > "$CONFIG_FILE"
+add_rules() {
+    local filter='if any((.instructions // [])[]; . == $r) then . else .instructions = ((.instructions // []) + [$r]) end'
+    local manual="opencode の設定に \"instructions\": [\"$rules\"] を手で足してください"
+
+    if [ ! -f "$CONFIG_FILE" ] && [ -f "$OPENCODE_DIR/opencode.jsonc" ]; then
+        echo "⚠️  opencode.jsonc は自動で書き換えません。$manual"
+        return 0
     fi
+    if [ ! -f "$CONFIG_FILE" ]; then
+        jq -n --arg r "$rules" '{ "$schema": "https://opencode.ai/config.json", instructions: [$r] }' > "$CONFIG_FILE"
+        echo "✅ opencode.json を作り、instructions に $rules を足しました"
+        return 0
+    fi
+    # opencode は .json でもコメント・末尾カンマを許すので、jq で読めない・形の違う設定は書き換えない
+    if ! jq -e 'type == "object" and ((.instructions // []) | type == "array")' "$CONFIG_FILE" > /dev/null 2>&1; then
+        echo "⚠️  opencode.json を jq で解析できない (コメント・末尾カンマなど) ため自動で書き換えません。$manual"
+        return 0
+    fi
+
+    local temp_file
     temp_file=$(mktemp)
-    jq --arg r "$rules" 'if any((.instructions // [])[]; . == $r) then . else .instructions = ((.instructions // []) + [$r]) end' "$CONFIG_FILE" > "$temp_file"
+    jq --arg r "$rules" "$filter" "$CONFIG_FILE" > "$temp_file"
     if cmp -s <(jq . "$CONFIG_FILE") "$temp_file"; then
         rm "$temp_file"
         echo "✅ opencode.json は既に読み替えのルールを読み込んでいます"
-    else
-        if [ "$existed" = true ]; then
-            cp "$CONFIG_FILE" "${CONFIG_FILE}.backup.$(date +%Y%m%d_%H%M%S)"
-        fi
-        cat "$temp_file" > "$CONFIG_FILE"
-        rm "$temp_file"
-        echo "✅ opencode.json の instructions に $rules を足しました"
+        return 0
     fi
-fi
+    cp "$CONFIG_FILE" "${CONFIG_FILE}.backup.$(date +%Y%m%d_%H%M%S)"
+    cat "$temp_file" > "$CONFIG_FILE"
+    rm "$temp_file"
+    echo "✅ opencode.json の instructions に $rules を足しました"
+}
+
+add_rules
 
 echo "🎉 opencode 設定のリンクが完了しました"

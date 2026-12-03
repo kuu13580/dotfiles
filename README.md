@@ -97,6 +97,7 @@ Powerlevel10kの表示に必要。[こちら](https://github.com/romkatv/powerle
 | opencode | `~/.config/opencode/AGENTS.md` を symlink | `opencode/rules.md` (`instructions`) | なし |
 
 - `~/.claude/CLAUDE.md` は PC ごとのルールを持つ通常ファイルなので、symlink にせず import の行だけ足す
+- 共通ルールを入れる前からある `~/.claude/CLAUDE.md` は、`agents/AGENTS.md` と同じ節を手で消す (PC ごとのルールだけ残す)。残すと古いルールと食い違う
 - このリポジトリ専用のルール (公開範囲) はルートの `CLAUDE.md` に置く。ルートの `AGENTS.md` はその symlink で、Claude 以外のエージェントもこのリポジトリで読む
 
 ## Orca の worktree で Claude を起動 (`wto`)
