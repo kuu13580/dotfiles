@@ -88,10 +88,12 @@ const INSTALL_HINT =
   'leaf が見つからないため mermaid をソースのまま表示しています。npm install -g @rivolink/leaf などで図になります (他の入れ方は md-view の README)'
 let hinted = false
 
+// 同時に描く複数のフェンスから呼ばれても1回だけ出すよう、確認の前に印を付ける
 async function hintInstall($: EngineInterface) {
-  if (hinted || (await has($, 'leaf'))) return
+  if (hinted) return
   hinted = true
-  $.ui.toast(INSTALL_HINT, { timeoutMs: 10000 })
+  if (await has($, 'leaf')) hinted = false
+  else $.ui.toast(INSTALL_HINT, { timeoutMs: 10000 })
 }
 
 // 他のコードフェンス(````markdown の例など)の中にある mermaid は図にしない
@@ -116,11 +118,12 @@ export function split(raw: string): MdSegment[] {
     let close = i + 1
     while (close < lines.length && !isClose(lines[close]!, fence)) close++
     if (close >= lines.length) break
-    if (open[2] === 'mermaid') {
+    if (open[2]!.toLowerCase() === 'mermaid') {
       const start = offsets[i]!
       if (start > at) segments.push({ kind: 'md', text: raw.slice(at, start) })
-      segments.push({ kind: 'mermaid', text: raw.slice(offsets[i + 1], offsets[close]) })
-      at = offsets[close]! + lines[close]!.length
+      const whole = raw.slice(start, offsets[close]! + lines[close]!.length)
+      segments.push({ kind: 'mermaid', text: raw.slice(offsets[i + 1], offsets[close]), fence: whole })
+      at = start + whole.length
     }
     i = close + 1
   }
@@ -163,9 +166,20 @@ async function follow($: EngineInterface, path: string) {
 
 const open = ($: EngineInterface) => $.ui.open({ id: PANE, title: 'Markdown' })
 
+const asciiBox = ($: EngineInterface, e: any, text: string, key?: string) => {
+  const { Box, Text } = $.ui.resolve(e) as any
+  return (
+    <Box key={key} flexDirection="column">
+      {text.split('\n').map((line, i) => (
+        <Text key={`l${i}`} wrap="truncate-end">{line || ' '}</Text>
+      ))}
+    </Box>
+  )
+}
+
 // 端末の mermaid は leaf の ASCII 図にする。端末以外は surface 自身の描画に任せてソースのまま渡す
 async function drawSegments($: EngineInterface, e: any, segments: MdSegment[], cols: number) {
-  const { Box, Text, Markdown } = $.ui.resolve(e) as any
+  const { Markdown } = $.ui.resolve(e) as any
   const out: RenderChildren[] = []
   for (const [i, s] of segments.entries()) {
     if (s.kind === 'md') {
@@ -174,15 +188,9 @@ async function drawSegments($: EngineInterface, e: any, segments: MdSegment[], c
     }
     const text = s.kind === 'pre' ? s.text : e.surface === 'terminal' ? await toAscii($, s.text, cols) : ''
     if (!text) {
-      out.push(<Markdown key={`s${i}`} text={'```mermaid\n' + s.text + '```'} />)
+      out.push(<Markdown key={`s${i}`} text={s.fence ?? '```mermaid\n' + s.text + '```'} />)
     } else if (e.surface === 'terminal') {
-      out.push(
-        <Box key={`s${i}`} flexDirection="column">
-          {text.split('\n').map(line => (
-            <Text wrap="truncate-end">{line || ' '}</Text>
-          ))}
-        </Box>,
-      )
+      out.push(asciiBox($, e, text, `s${i}`))
     } else {
       out.push(<Markdown key={`s${i}`} text={'```text\n' + text + '\n```'} />)
     }
@@ -190,7 +198,29 @@ async function drawSegments($: EngineInterface, e: any, segments: MdSegment[], c
   return out
 }
 
+const fenceCols = (columns: number) => Math.max(20, columns - 4)
+
+export async function drawFences($: EngineInterface, text: string, columns: number) {
+  const parts = await Promise.all(
+    split(text).map(async s => {
+      if (s.kind !== 'mermaid') return s.text
+      await hintInstall($)
+      const ascii = await toAscii($, s.text, fenceCols(columns))
+      return ascii ? '```text\n' + ascii + '\n```' : (s.fence ?? '```mermaid\n' + s.text + '```')
+    }),
+  )
+  return parts.join('')
+}
+
 export const register: Register = on => {
+  // 中身は下の mdView.drawFences フックが $ を使って書く
+  on('engine.create', async (_, e, next) => {
+    const beneath = await next(e)
+    return { ...beneath, mdView: { drawFences: async (x: { text: string }) => x.text } }
+  })
+
+  on('mdView.drawFences', async ($, e) => ({ value: await drawFences($, e.text, e.columns) })).catch(($, e, next) => next(e))
+
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'md',
@@ -238,23 +268,14 @@ export const register: Register = on => {
     return ran
   })
 
-  // 端末の返答中の mermaid を図に描き直す(保存される本文は元のまま、ctrl+o で原文)
-  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    const text = e.props.text
-    if (e.surface !== 'terminal' || !/^(`{3,}|~{3,})mermaid/m.test(text)) return next(e)
-    const segments = split(text)
-    if (!segments.some(s => s.kind === 'mermaid')) return next(e)
+  // 端末の返答の mermaid フェンスを図に描き直す(保存される本文は元のまま)
+  on('ui.render', { component: 'CodeBlock', props: { language: 'mermaid' } }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || !e.props.isClosed) return next(e)
     await hintInstall($)
-    const cols = Math.max(20, (e.viewport?.columns ?? 80) - 4)
-    let out = ''
-    for (const s of segments) {
-      if (s.kind !== 'mermaid') out += s.text
-      else {
-        const ascii = await toAscii($, s.text, cols)
-        out += ascii ? '```text\n' + ascii + '\n```' : '```mermaid\n' + s.text + '```'
-      }
-    }
-    return next({ ...e, props: { ...e.props, text: out } })
+    const source = e.props.source.endsWith('\n') ? e.props.source : e.props.source + '\n'
+    const ascii = await toAscii($, source, fenceCols(e.viewport?.columns ?? 80))
+    if (!ascii) return next(e)
+    return asciiBox($, e, ascii)
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {

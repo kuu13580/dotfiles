@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { split } from './register'
+import { drawFences, split } from './register'
 
 const PANE = {
   plugin: 'md-view',
@@ -20,7 +20,7 @@ const DOC = '# 見出し\n\n本文\n\n```mermaid\ngraph TD\n  A-->B\n```\n\n後�
 const ASCII = '┌───┐\n│ A │\n└───┘'
 
 type LeafResult = { exitCode: number; stdout: string }
-type Overrides = { now?: () => number; leafInline?: () => LeafResult | Promise<LeafResult> }
+type Overrides = { now?: () => number; leafInline?: () => LeafResult | Promise<LeafResult>; stdin?: string[] }
 
 function engine(on: any, tools: { leaf: boolean }, over: Overrides = {}) {
   on('command.register', () => ({ value: { command: 'md' } }))
@@ -33,18 +33,18 @@ function engine(on: any, tools: { leaf: boolean }, over: Overrides = {}) {
   on('process.run', async (_: unknown, e: any) => {
     if (e.argv[0] !== 'leaf' || !tools.leaf) throw new Error(`spawn ${e.argv[0]} ENOENT`)
     const out = e.argv.includes('--version') ? '1.0.0' : ASCII
+    if (e.argv[1] === '--inline') over.stdin?.push(e.init?.stdin)
     const r = e.argv[1] === '--inline' && over.leafInline ? await over.leafInline() : { exitCode: 0, stdout: out }
     return { value: { ...r, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('ui.render', ($: any, e: any) => {
     const { Markdown } = $.ui.resolve(e)
+    if (e.component === 'CodeBlock') return <Markdown text={'```' + e.props.language + '\n' + e.props.source + '```'} />
     return <Markdown text={e.props.text} />
   })
 }
 
 const RUN = { command: 'md', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 120 } } as const
-
-const REPLY = { plugin: 'md-view', component: 'AssistantMessage', requestId: 'm1', props: { text: DOC, isFirstOfReply: true } } as const
 
 test('ペイン: 端末は leaf の ASCII、デスクトップは mermaid をそのまま渡す', async ($, on) => {
   engine(on, { leaf: true })
@@ -75,19 +75,31 @@ test('ペイン: leaf がなければ mermaid はソースのまま', async ($, 
   }
 })
 
-test('返答: 端末は ASCII の text フェンス、端末以外は書き換えない', async ($, on) => {
-  engine(on, { leaf: true })
-  const term = await $.ui.mount({ ...REPLY, surface: 'terminal' })
-  const md = await term.find({ type: 'Markdown' })
-  expect(md?.text).toMatch(/```text\n┌───┐/)
-  expect(md?.text).not.toMatch(/graph TD/)
-  await term.unmount()
+const SOURCE = 'graph TD\n  A-->B'
+const FENCE = {
+  plugin: 'md-view',
+  component: 'CodeBlock',
+  requestId: 'c1',
+  props: { language: 'mermaid', source: SOURCE, isClosed: true },
+} as const
+const drawn = async (ui: any) => (await ui.find({ type: 'Text', text: /│ A │/ })) !== undefined
+const source = async (ui: any) => (await ui.find({ type: 'Markdown' }))?.text
 
-  for (const surface of ['desktop', 'vscode', 'mobile'] as const) {
-    const ui = await $.ui.mount({ ...REPLY, surface })
-    expect((await ui.find({ type: 'Markdown' }))?.text).toBe(DOC)
-    await ui.unmount()
-  }
+test('返答: 閉じた mermaid フェンスを ASCII の図にし、leaf には閉じたフェンスとして渡す', async ($, on) => {
+  const stdin: string[] = []
+  engine(on, { leaf: true }, { stdin })
+  const term = await $.ui.mount({ ...FENCE, surface: 'terminal' })
+  expect(await drawn(term)).toBe(true)
+  expect(await term.find({ type: 'Markdown' })).toBeUndefined()
+  await term.unmount()
+  expect(stdin).toEqual(['```mermaid\ngraph TD\n  A-->B\n```\n'])
+})
+
+test('返答: 開いている途中のフェンスは触らない', async ($, on) => {
+  engine(on, { leaf: true })
+  const term = await $.ui.mount({ ...FENCE, surface: 'terminal', props: { ...FENCE.props, source: '', isClosed: false } })
+  expect(await drawn(term)).toBe(false)
+  await term.unmount()
 })
 
 test('返答: leaf が一度失敗しても 30 秒後の描画で作り直す', async ($, on) => {
@@ -95,16 +107,16 @@ test('返答: leaf が一度失敗しても 30 秒後の描画で作り直す', 
   let fail = true
   engine(on, { leaf: true }, { now: () => now, leafInline: () => (fail ? { exitCode: 1, stdout: '' } : { exitCode: 0, stdout: ASCII }) })
   const draw = async () => {
-    const term = await $.ui.mount({ ...REPLY, surface: 'terminal' })
-    const md = await term.find({ type: 'Markdown' })
+    const term = await $.ui.mount({ ...FENCE, surface: 'terminal' })
+    const r = { drawn: await drawn(term), source: await source(term) }
     await term.unmount()
-    return md?.text
+    return r
   }
-  expect(await draw()).toMatch(/```mermaid\ngraph TD/)
+  expect(await draw()).toEqual({ drawn: false, source: '```mermaid\n' + SOURCE + '```' })
   fail = false
-  expect(await draw()).toMatch(/```mermaid\ngraph TD/)
+  expect((await draw()).drawn).toBe(false)
   now += 31000
-  expect(await draw()).toMatch(/```text\n┌───┐/)
+  expect((await draw()).drawn).toBe(true)
 })
 
 test('返答: 同じ図の描画が重なっても leaf は 1 回だけ実行する', async ($, on) => {
@@ -112,7 +124,7 @@ test('返答: 同じ図の描画が重なっても leaf は 1 回だけ実行す
   let release = () => {}
   const held = new Promise<void>(r => (release = r))
   engine(on, { leaf: true }, { leafInline: () => (runs++, held.then(() => ({ exitCode: 0, stdout: ASCII }))) })
-  const pending = Promise.all(['a', 'b', 'c'].map(requestId => $.ui.mount({ ...REPLY, requestId, surface: 'terminal' })))
+  const pending = Promise.all(['a', 'b', 'c'].map(requestId => $.ui.mount({ ...FENCE, requestId, surface: 'terminal' })))
   // 型定義に DOM がないため globalThis から呼ぶ
   const tick = (ms: number) => new Promise(r => (globalThis as any).setTimeout(r, ms))
   for (let i = 0; i < 50 && runs === 0; i++) await tick(10)
@@ -121,29 +133,52 @@ test('返答: 同じ図の描画が重なっても leaf は 1 回だけ実行す
   release()
   const mounts = await pending
   for (const m of mounts) {
-    expect((await m.find({ type: 'Markdown' }))?.text).toMatch(/```text\n┌───┐/)
+    expect(await drawn(m)).toBe(true)
     await m.unmount()
   }
   expect(runs).toBe(1)
 })
 
-test('返答: leaf がなければ入れ方を一度だけ toast で知らせる', async ($, on) => {
+test('返答: leaf がなければソースのままにし、同時に描く図が複数あっても入れ方の toast は一度だけ', async ($, on) => {
   engine(on, { leaf: false })
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
     toasts.push(e.text)
     return { value: undefined }
   })
-  for (const requestId of ['m1', 'm2']) {
-    const term = await $.ui.mount({ ...REPLY, requestId, surface: 'terminal' })
+  const terms = await Promise.all(['c1', 'c2'].map(requestId => $.ui.mount({ ...FENCE, requestId, surface: 'terminal' })))
+  for (const term of terms) {
+    expect(await source(term)).toBe('```mermaid\n' + SOURCE + '```')
     await term.unmount()
   }
   expect(toasts).toHaveLength(1)
   expect(toasts[0]).toMatch(/@rivolink\/leaf/)
+})
 
-  const desk = await $.ui.mount({ ...REPLY, requestId: 'm3', surface: 'desktop' })
-  await desk.unmount()
-  expect(toasts).toHaveLength(1)
+// drawFences が使う $ の一部だけを持つ偽物 (テストの $ には clock が無いため)
+const fake = (ok: boolean, stdin: string[] = []) =>
+  ({
+    clock: { now: async () => 100000 },
+    ui: { toast: async () => undefined },
+    process: {
+      run: async (argv: string[], init?: { stdin?: string }) => {
+        if (argv.includes('--version')) return { exitCode: 0, stdout: '1.0.0', stderr: '' }
+        stdin.push(init?.stdin ?? '')
+        return ok ? { exitCode: 0, stdout: ASCII, stderr: '' } : { exitCode: 1, stdout: '', stderr: 'parse error' }
+      },
+    },
+  }) as any
+
+test('drawFences: 閉じた mermaid だけ text フェンスの図にする', async () => {
+  const stdin: string[] = []
+  const text = '前\n\n```mermaid\ngraph TD\n  A-->B\n```\n\n後ろ\n```mermaid\n開いたまま\n'
+  expect(await drawFences(fake(true, stdin), text, 60)).toBe('前\n\n```text\n' + ASCII + '\n```\n\n後ろ\n```mermaid\n開いたまま\n')
+  expect(stdin).toEqual(['```mermaid\ngraph TD\n  A-->B\n```\n'])
+})
+
+test('drawFences: leaf が図にできなければ書かれたフェンスのまま返す (大文字の Mermaid・4 つの ` も)', async () => {
+  const text = '```mermaid\nA-->B\n```\n\n````Mermaid\nC-->D\n```\nE\n````\n'
+  expect(await drawFences(fake(false), text, 60)).toBe(text)
 })
 
 test('split: 他のコードフェンスの中の mermaid は図にしない', () => {
@@ -151,7 +186,7 @@ test('split: 他のコードフェンスの中の mermaid は図にしない', (
   expect(split(nested).some(s => s.kind === 'mermaid')).toBe(false)
   expect(split('```ts\nx\n```\n~~~mermaid\nA-->B\n~~~\n後ろ')).toEqual([
     { kind: 'md', text: '```ts\nx\n```\n' },
-    { kind: 'mermaid', text: 'A-->B\n' },
+    { kind: 'mermaid', text: 'A-->B\n', fence: '~~~mermaid\nA-->B\n~~~' },
     { kind: 'md', text: '\n後ろ' },
   ])
   expect(split('```mermaid\ngraph TD\n').some(s => s.kind === 'mermaid')).toBe(false)
