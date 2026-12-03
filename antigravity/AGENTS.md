@@ -1,8 +1,8 @@
 # Antigravity グローバルルール & Claude スキル読み替え規約
 
-## 1. 共通開発・コミット規約 (dotfiles/CLAUDE.md より継承)
+## 1. 共通ルール (dotfiles/agents/AGENTS.md)
 
-@[CLAUDE.md](~/dotfiles/CLAUDE.md)
+@[AGENTS.md](~/dotfiles/agents/AGENTS.md)
 
 ---
 
