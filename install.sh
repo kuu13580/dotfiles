@@ -161,13 +161,18 @@ fi
 # Git設定の適用
 source "$DOTFILES_DIR/setup-git.sh"
 
-# Antigravity設定の適用
-if [ -f "$DOTFILES_DIR/setup-antigravity.sh" ]; then
-    bash "$DOTFILES_DIR/setup-antigravity.sh"
+# コーディングエージェントの設定 (共通ルールは agents/AGENTS.md。jq は上の apt install で導入済み)
+bash "$DOTFILES_DIR/agents/setup-claude.sh"
+if [ -d "$HOME/.gemini" ] || command -v antigravity &> /dev/null; then
+    bash "$DOTFILES_DIR/agents/setup-antigravity.sh"
+else
+    echo "⏭️  Antigravity が見つからないためスキップしました (入れたあとに ./agents/setup-antigravity.sh)"
 fi
-
-# Claude Code設定の適用 (jq は上の apt install で導入済み)
-bash "$DOTFILES_DIR/setup-claude.sh"
+if command -v opencode &> /dev/null; then
+    bash "$DOTFILES_DIR/agents/setup-opencode.sh"
+else
+    echo "⏭️  opencode が見つからないためスキップしました (入れたあとに ./agents/setup-opencode.sh)"
+fi
 
 # Dockerのインストール
 if command -v docker &> /dev/null; then

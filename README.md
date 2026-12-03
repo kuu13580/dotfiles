@@ -86,6 +86,19 @@ Powerlevel10kの表示に必要。[こちら](https://github.com/romkatv/powerle
 
 各プラグインの概要は [plugins/README.md](plugins/README.md) を参照。
 
+## コーディングエージェントの共通ルール
+
+共通ルールの本文は `agents/AGENTS.md` の1か所に置き、各エージェントはそれを読み込む。エージェント・PC ごとの違いは別のファイルに書いて重ねる。セットアップは `agents/setup-<エージェント>.sh`。`install.sh` は `setup-claude.sh` を必ず呼び、Antigravity・opencode の分は入っているときだけ呼ぶ (どれも単独で実行できる)。
+
+| エージェント | 共通ルールの読み方 | エージェント別 | PC ごと (dotfiles の外) |
+| --- | --- | --- | --- |
+| Claude Code | `~/.claude/CLAUDE.md` の `@` 行で import | なし | `~/.claude/CLAUDE.md` の本文 |
+| Antigravity | `antigravity/AGENTS.md` の `@[](…)` で import | `antigravity/AGENTS.md` | なし |
+| opencode | `~/.config/opencode/AGENTS.md` を symlink | `opencode/rules.md` (`instructions`) | なし |
+
+- `~/.claude/CLAUDE.md` は PC ごとのルールを持つ通常ファイルなので、symlink にせず import の行だけ足す
+- このリポジトリ専用のルール (公開範囲) はルートの `CLAUDE.md` に置く。ルートの `AGENTS.md` はその symlink で、Claude 以外のエージェントもこのリポジトリで読む
+
 ## Orca の worktree で Claude を起動 (`wto`)
 
 `dotfiles/wto.zsh` の `wto [-r <repo>] [<query>]` は、Orca の worktree を fzf で選び、`orca agent launch --agent claude --focus` で Claude を起動する。`.zshrc` 末尾から source される。
@@ -119,9 +132,9 @@ Windows Terminal は Shift+Enter を Enter と区別して送らないため、`
 | `extensions.json`    | VSCode推奨拡張機能                                   |
 | `setup-git.sh`       | Git共通設定スクリプト (user設定除く)                 |
 | `install.sh`         | セットアップスクリプト                               |
-| `setup-antigravity.sh` | Antigravity設定シンボリックリンク作成スクリプト    |
+| `agents/AGENTS.md`   | どのエージェント・リポジトリでも通じる共通ルール     |
+| `agents/setup-*.sh` | エージェントごとのセットアップ (claude: settings のマージと共通ルールの import / antigravity・opencode: 共通ルール・スキル・読み替えのリンク)。共通関数は `agents/setup-lib.sh` |
 | `antigravity/`       | Antigravity (Gemini) 設定・アダプタ                 |
-| `setup-claude.sh`    | `claude/settings.base.json` を `~/.claude/settings.json` にマージ |
 | `claude/`            | Claude Code ユーザー設定のベース                    |
 | `windows-terminal.json` | Windows Terminal 設定の差分 (手動マージ)          |
 | `dotfiles/wto.zsh`   | Orca の worktree を選んで Claude を起動 (`wto`、`.zshrc` から source) |
