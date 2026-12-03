@@ -1,5 +1,5 @@
 {
-  "description": "SessionStart で引き継ぎ記録 (CONTEXT.md) を stdout から文脈へ流し込む。source=compact のときは記録との差分確認を促す。Stop では作業や調べもののあったターンで記録が古いままなら1回だけ追記を促す",
+  "description": "SessionStart で引き継ぎ記録 (CONTEXT.md) を stdout から文脈へ流し込み、区切りで記録を書くよう伝える。Stop では記録に未反映の作業があれば画面に1行だけ知らせる (ブロックしない)。PreCompact では未反映のときだけ会話を引き継いだ分身に記録させる",
   "hooks": {
     "SessionStart": [
       {
@@ -17,8 +17,20 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/check-record.sh",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/claude/stop.sh",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/claude/pre-compact.sh",
+            "timeout": 600,
+            "statusMessage": "prepare-context: compact 前に記録を確認中 (未反映なら分身が記録します)"
           }
         ]
       }

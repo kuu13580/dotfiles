@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-02
+
+### Changed
+
+- **`Stop` フックはブロックをやめ、未反映の作業があれば `systemMessage` で画面に1行だけ知らせるようにした。**ブロック後の締めの1文が最後のメッセージになり、Orca のように Stop の `last_assistant_message` で表示を置き換える画面で本文の回答が読めなくなっていた。通知はモデルに渡らず、ターンも続かない
+  - 通知はそのターンに限らず、記録されるまで毎ターン出る (閉じる・放置する前に見て `/prepare-context` を打つための表示)
+  - ブロック時の「締めの1文」の指示は不要になったため消した
+  - 残す事実が無いと判断したときは `.checked` を touch して通知を消す。判定は記録の mtime と `.checked` の新しいほうと比べる
+- **記録を書く時期は本体に任せる。**`SessionStart` の出力に「区切りごとに書く・基準のスキルは文脈に本文が無いとき (初回・compact の後) だけ読む・回答の前に済ませ、末尾に記録の報告を付けない」の1行を足した
+  - 同じ1行を `scripts/lib.sh` の `pc_when` に置き、Antigravity のアダプタ (`antigravity/scripts/prepare-context-hook.sh`) の注入にも付ける。Antigravity には Stop の通知も PreCompact の分身も無く、この1行が無いと記録が更新されない
+- **未反映の判定を共通の `scripts/pending.sh` に切り出した。**Claude の transcript からの変換は `scripts/claude/events.sh` が持つ。判定の範囲を「最後のユーザー発言以降」から「記録の mtime より新しい作業 (compact 境界まで)」に広げた
+
+### Added
+
+- **`PreCompact` フック (`scripts/claude/pre-compact.sh`)。**未反映の作業があるときだけ、`claude -p --resume --fork-session` で会話を丸ごと引き継いだ分身に記録させる。compact は分身が終わるまで待たせ、失敗しても止めずに画面へ知らせる
+  - 分身は hook・自動 compact を切り、本体と同じモデルで動かす。ツール一覧は変えない (変えると本体の prompt cache が外れる)。記録の基準は SKILL.md を読ませる
+  - `~/.claude` 配下は `-p` で書き込めないため、記録の作業用コピーを編集させてフックが書き戻す。実行中に記録か archive が別に更新されていたら (起動時の写しと内容で比較)、どちらも書き戻さない。分身の操作が権限で拒否されたときも書き戻さない
+  - 待つ間はスピナーに `statusMessage` を出す。`timeout` が無い macOS では `gtimeout`、それも無ければ打ち切らない
+- **ログ (`~/.claude/contexts/prepare-context.log.jsonl`)。**通知・本体が記録を書いたターンのトークン使用量・PreCompact と分身の実行結果 (実行した/飛ばした理由/失敗とエラー/所要時間/compact 前のトークン数/分身の usage) を JSONL で残す
+
+### Removed
+
+- `scripts/check-record.sh` (`scripts/claude/stop.sh` と `scripts/pending.sh` に置き換え)
+
 ## [0.5.1] - 2026-11-20
 
 ### Changed

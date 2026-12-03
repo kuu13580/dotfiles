@@ -2,7 +2,13 @@
 
 セッションや compact を跨いでも設計判断が失われないようにするための、引き継ぎ記録の運用をプラグイン化したもの。
 
-確認した事実と決定を `~/.claude/contexts/<repo>/<key>/CONTEXT.md` に残し、`SessionStart` フックが (compact 後も含めて) 自動的に読み戻す。作業や調べもののあったターンで記録が古いまま終わろうとすると、`Stop` フックが1回だけ追記を促す。
+確認した事実と決定を `~/.claude/contexts/<repo>/<key>/CONTEXT.md` に残し、`SessionStart` フックが (compact 後も含めて) 自動的に読み戻す。
+
+| 場面 | 誰が記録を書くか |
+| --- | --- |
+| 作業の区切り | 本体 (`SessionStart` で区切りごとに書くよう伝えてある) |
+| 閉じる・放置する前 | 本体 (ユーザーが `/prepare-context` を打つか依頼する)。未反映の作業があれば `Stop` フックが画面に1行で知らせる |
+| compact の直前 | 未反映の作業があれば、`PreCompact` フックが会話を丸ごと引き継いだ分身に書かせる |
 
 ## 解決したい問題
 
@@ -25,12 +31,13 @@
 
 ## 全体の流れ
 
-記録を読む・書く・促す、の3つの場面で、誰が何をどこへ入れるか。Claude の文脈に入るのは、`SessionStart` の stdout と `Stop` の reason の2つだけ。各場面の分岐の詳細は後ろの「キーの解決」「SessionStart フックの挙動」「Stop フックの挙動」にある。
+記録を読む・書く・知らせる・compact 前に書かせる、の4つの場面で、誰が何をどこへ入れるか。本体の文脈に入るのは `SessionStart` の stdout だけで、`Stop` と `PreCompact` の通知は画面にだけ出る。各場面の分岐の詳細は後ろの「キーの解決」「SessionStart フックの挙動」「未反映の通知 (Stop)」「compact 前の記録 (PreCompact)」にある。
 
 ```mermaid
 sequenceDiagram
     participant U as ユーザー
     participant M as Claude
+    participant C as 分身
     participant H as フック
     participant K as resolve-key.sh
     participant F as CONTEXT.md
@@ -41,14 +48,14 @@ sequenceDiagram
     alt キー未解決 (default branch で明示キー無し)
         H-->>M: 何も出さない
     else 記録なし
-        H-->>M: 書き出しを促す1行
+        H-->>M: 記録が無いことの1行
     else 記録あり
         H->>F: 読む
         H-->>M: stdout で全文を挿入<br/>64KB 超なら点検項目、compact 後なら差分確認の1行を付加
     end
+    H-->>M: 区切りごとに記録を書く・回答の前に済ませる、の1行
 
-    Note over U,A: 書く: /prepare-context フェーズ名、または自然言語の依頼
-    U->>M: /prepare-context 設計
+    Note over U,A: 書く: 作業の区切り、/prepare-context フェーズ名、または自然言語の依頼
     M->>K: キーを解決
     opt キー未解決
         M->>U: キーを尋ね、set-key.sh で worktree に紐付けて設定
@@ -56,17 +63,22 @@ sequenceDiagram
     M->>F: 事実・決定・保留を書き出す、または追記・書き換え
     M->>A: 撤回・置き換えた決定を移す
 
-    Note over U,A: 促す: 応答を終えようとしたとき (Stop)
-    U->>M: 発言
-    M->>M: ツール使用 (編集・調べものなど)
-    H->>H: transcript から最後のユーザー発言以降のツール使用を集計 (check-record.sh)
-    H->>F: mtime を見る
-    alt 条件に該当し、記録がそのツール使用より古い
-        H-->>M: 終了をブロックし、reason (追記の基準) を挿入
-        M->>F: スキルを呼ばず直接追記<br/>残す事実が無ければ「記録の更新なし」と述べるだけ
-        Note over H,M: 2回目の Stop は stop_hook_active で素通し
-    else 該当なし・記録が新しい・キー未解決
-        H-->>M: 何も出さない
+    Note over U,A: 知らせる: 応答を終えたとき (Stop)
+    H->>H: 記録より新しい作業を transcript から探す (stop.sh)
+    alt 未反映の作業あり
+        H-->>U: systemMessage で1行 (本体には渡らない)
+    else 反映済み・作業なし・キー未解決
+        H-->>U: 何も出さない
+    end
+
+    Note over U,A: compact の直前 (PreCompact)
+    H->>H: 同じ判定 (pre-compact.sh)
+    opt 未反映の作業あり
+        H->>H: 記録を一時ディレクトリへコピー
+        H->>C: claude -p --resume --fork-session で起動 (同期で待つ)
+        C->>H: コピーを編集
+        H->>F: 変わっていれば書き戻す
+        H-->>U: 結果を systemMessage で1行 (失敗しても compact は止めない)
     end
 ```
 
@@ -81,7 +93,7 @@ sequenceDiagram
 
 archive の役目は**もう真ではないものの保管**に絞っている。現役の根拠は移さない。archive は注入されないため、移した時点で後続には失われたのと同じになる。警報が出たときに移すのは撤回済みの決定が先で、それでも超える場合に限り現役の詳細も移せるが、`CONTEXT.md` 側にポインタを残す。
 
-**64KB は分量の上限ではなく警報**で、超えても何も強制されない。役目は記録が決定記録からログへ変質したことを知らせる1点だけ。このプラグインは記録を自動生成しない (書くのはモデルで、フックは促すだけ) ため、これが膨張を検知する唯一の機構になる。膨張の本当のコストはトークンではなく**信号の希釈**。
+**64KB は分量の上限ではなく警報**で、超えても何も強制されない。役目は記録が決定記録からログへ変質したことを知らせる1点だけ。記録を書くのは本体か本体を引き継いだ分身で、フックは中身に関与しないため、これが膨張を検知する唯一の機構になる。膨張の本当のコストはトークンではなく**信号の希釈**。
 
 要約による圧縮は禁止で、選択肢は「archive へ移す」か「そのまま残す」の2つだけ。水準をきつくすると、モデルが記録を要約して根拠を落とし、このプラグインが防ごうとしている compact と同じ失敗を再生産する。判断がつかないものは残す側に倒す。
 
@@ -124,10 +136,15 @@ default branch で自動解決を拒むのは、同一リポジトリの別タ�
 | 状態 | 出力 |
 | --- | --- |
 | キー未解決 | 無音 (exit 0)。`main` での雑用・レビューセッションにノイズを出さない |
-| キー解決済み・記録なし | 書き出しを促す1行 |
-| キー解決済み・記録あり | `CONTEXT.md` 全文 |
+| キー解決済み・記録なし | 記録が無いことと、書く時期の1行 |
+| キー解決済み・記録あり | `CONTEXT.md` 全文と、書く時期の1行 |
 | 上記に加え警報水準 (64KB) 超過 | ログへの変質・記述の食い違い・タスク完了を点検させる数行 (該当が無ければそのままでよい、と明記) |
 | 上記に加え `source=compact` | 「圧縮サマリと突き合わせ、記録に無い決定を追記せよ」の1行 |
+
+書く時期の1行 (文面は `scripts/load-record.sh` の `WHEN`) は、区切りごとに記録を更新すること、基準のスキルは文脈に本文が無いとき (初回・compact の後) だけ読むこと、回答の前に済ませ末尾に記録の報告を付けないことを伝える。
+
+- スキルを初回だけにするのは、区切りのたびにスキル全文を読み直さないため
+- 末尾に報告を付けると、それが最後のメッセージになり本文が読めなくなる (下の「未反映の通知」と同じ理由)
 
 注入は **stdout** を使う。プラグイン同梱の `SessionStart` では `hookSpecificOutput.additionalContext` が Claude に渡らない既知の不具合があり、修正予定もない ([#16538](https://github.com/anthropics/claude-code/issues/16538) Closed as not planned)。
 
@@ -135,33 +152,116 @@ default branch で自動解決を拒むのは、同一リポジトリの別タ�
 
 検証は `claude -p --plugin-dir <このディレクトリ>` か、`~/.claude/skills/<name>/` へのシンボリックリンクで行える (`<name>@skills-dir` として次セッションで自動ロードされる)。どちらも marketplace を汚さない。
 
-## Stop フックの挙動
+## 未反映の判定
 
-目的は**セッションをいつ消しても、作業や調べものの結果が記録に残っている**状態にすること。保留のセッションを消し、後で新しいセッションから続きに入れるようにする。
+`Stop` と `PreCompact` は同じ判定を使う。判定は LLM を使わずコマンドだけで行い、材料は会話のツール使用と記録済みの時刻 (`CONTEXT.md` の mtime と、残す事実なしの印 `.checked` の mtime の新しいほう)。
 
-`scripts/check-record.sh` が transcript の「最後のユーザー発言以降のツール使用」と `CONTEXT.md` の mtime だけで判定する (LLM 判定なし)。
+```mermaid
+flowchart LR
+    T[transcript] -->|claude/events.sh<br/>新しい順のイベントに変換| E[ツール使用・ユーザー発言・compact 境界]
+    E -->|pending.sh<br/>共通の判定| J{記録済みの時刻より新しい<br/>作業のあるターンがあるか}
+    J -->|あり| P[未反映: 理由と最新の時刻]
+    J -->|なし| N[反映済み]
+```
+
+- 作業のあるターン: 次のどれかに当たるターン
+  - ファイル編集・コミット (`Edit` / `Write` / `NotebookEdit`、Bash の `git commit`)
+  - 調べもの (`WebSearch` / `WebFetch` / `Agent` / MCP ツール)
+  - ツール使用 5 回以上 (`ToolSearch` などの管理用ツールは数えない)
+- 数えないもの: 記録そのもの (`~/.claude/contexts/` 配下) の読み書きとキー解決。Bash はコマンド文字列にこれらのパスを含む呼び出しを丸ごと外す (通常の作業と混ざっていても見分けられないため)
+- 読む範囲: 末尾から、記録済みの時刻より古い地点か compact 境界まで。作業のあるターンが1つ見つかった時点でやめる。234MB の transcript を全部読んでも約 2.5 秒、通常は 0.1 秒
+- compact 境界より前を見ないのは、境界の前の作業は `PreCompact` の分身が記録しているか、失敗を通知済みのため
+- 記録済みの時刻はキーごとに1つなので、同じキーで2セッションを並行させると、片方が記録した時点でもう片方の未記録の作業も反映済みとみなされる
+
+判定 (`pending.sh`) はエージェントによらない共通部分として切り出してある。入力は新しい順の JSON Lines (`{"k":"tool"|"prompt"|"boundary",…}`) で、Claude の transcript からの変換は `claude/events.sh` が持つ。opencode などの入口を足すときは、変換と hook の入口だけを書けばよい。
+
+## 未反映の通知 (Stop)
+
+未反映の作業があれば、`systemMessage` で画面に1行だけ出す。ブロックはしない。
 
 | 状態 | 出力 |
 | --- | --- |
-| キー未解決 / `stop_hook_active` が true | 無音 (1ターン1回まで。ループさせない) |
-| ツール無しの回答 / Read を1〜2回しただけ | 無音 |
-| 下の条件のどれかに該当し、`CONTEXT.md` の mtime が該当したツール使用の最新より古い (記録が無い場合を含む) | 終了をブロックし追記を促す |
+| 未反映の作業あり | `prepare-context: 記録に未反映の作業があります (ファイル編集・コミット)。閉じる・放置する前に /prepare-context` |
+| 反映済み・作業なし・キー未解決 | 無音 |
 
-- ファイル編集・コミット (`Edit` / `Write` / `NotebookEdit`、Bash の `git commit`)
-- 調べもの (`WebSearch` / `WebFetch` / `Agent` / MCP ツール)
-- ツール使用 5 回以上 (`ToolSearch` などの管理用ツールは数えない)
+- 通知はそのターンの作業に限らず、記録されるまで毎ターン出る。閉じる・放置する前に見て `/prepare-context` を打つための表示なので、未反映の状態を示す
+- 本体が残す事実なしと判断したときは `.checked` を touch して通知を消す (SKILL.md の「追記する」)
+- `systemMessage` はユーザーの画面にだけ出て、モデルには渡らず、ターンも続かない (tmux で確認)
 
-記録そのもの (`~/.claude/contexts/` 配下) の読み書きとキー解決は数えない。Bash はコマンド文字列にこれらのパスを含む呼び出しを丸ごと外す (通常の作業と混ざっていても見分けられないため)。ブロック時の文言は SKILL.md の基準 (事実と出典・再利用できる調べ方は残す、コマンドの順番・生出力は残さない、古くなった既存の記述は書き換える) を示し、**残す事実が無ければ「記録の更新なし」で終えてよい**と明記している。強制ではなく促しに留め、記録をログで埋めさせないため。文言は発火のたびに文脈へ入るので短く保ち、基準を直接渡してスキルは呼ばせない (呼ぶと SKILL.md 全文 約 9KB が毎回読み込まれる)。
+## compact 前の記録 (PreCompact)
 
-判定をコマンドに限ったのは、プロンプト型 (LLM 判定) は毎回の停止で走りコストが読めないため。`SessionEnd` で終了後に書かせる案は、Agent View での削除・停止で発火するか不明なため採らなかった。
+未反映の作業があるときだけ、会話を丸ごと引き継いだ分身に記録させる。compact は分身が終わるまで待たせる (hook の timeout 600 秒、分身は 540 秒で打ち切り。`PREPARE_CONTEXT_FORK_TIMEOUT` で変えられるが 570 秒が上限)。待つ間はスピナーに `statusMessage` を出す。`timeout` コマンドが無い環境 (macOS 標準) では `gtimeout` を使い、それも無ければ打ち切らない。
+
+```bash
+claude -p --resume <session_id> --fork-session --no-session-persistence \
+  --settings '{"disableAllHooks":true,"autoCompactEnabled":false,...}' --model <本体と同じ> \
+  --permission-mode dontAsk --add-dir <作業用コピー> --allowedTools "Read,Edit(/<作業用コピー>/**)" \
+  --output-format json "<記録の指示>"
+```
+
+| 指定 | 理由 |
+| --- | --- |
+| `--resume --fork-session` | 本体の会話の全文を持つため、抜粋では書けない判断や現在地も書ける |
+| `--no-session-persistence` | 分身をセッション一覧に残さない |
+| `disableAllHooks` | 分身でこのフックや他のプラグインのフックが動かないようにする。念のため環境変数 `PREPARE_CONTEXT_FORK=1` でも Stop・PreCompact のスクリプトを止める |
+| `autoCompactEnabled:false` (`DISABLE_AUTO_COMPACT=1` も併用) | 引き継いだ文脈が compact の基準付近にあるため、止めないと分身も compact して細部が落ちる |
+| `--model` | transcript の最後の応答のモデル。200k トークンを超えた文脈なら `[1m]` を付ける (transcript に `[1m]` の有無が残らないため)。取れなければ `opus[1m]`。環境変数 `PREPARE_CONTEXT_FORK_MODEL` で上書きできる |
+| 作業用コピーを編集させて書き戻す | `~/.claude` 配下は sensitive file 扱いで、権限ルールや `--add-dir` を足しても `-p` では書き込めない |
+| `--permission-mode dontAsk` | 許可の無い操作を確認なしで拒否する。ただしユーザー設定の `permissions.allow` は分身にも効くので、そこにある操作は通る。分身には指示で記録以外をさせない (ツールを deny すると tool 一覧が変わり、本体の prompt cache が全部外れるため) |
+| 基準は SKILL.md を読ませる | 本体と分身で記録の基準を1か所にする |
+
+| 結果 | 画面への通知 | compact |
+| --- | --- | --- |
+| 記録を更新 | `compact 前に分身が記録を更新しました (N 秒)` | 進む |
+| 残す事実なし | `compact 前に分身が記録を確認しました。更新なし (N 秒)`。`.checked` を touch する | 進む |
+| 分身の失敗・タイムアウト・権限で拒否された操作がある | `compact 前の自動記録に失敗しました (理由)。compact 後に /prepare-context で追記してください`。何も書き戻さない | 進む |
+| 書き戻しの失敗 | 同上。理由に分身の結果を残した作業用コピーのパスを出す (一時ファイルに写してから rename するので、記録が途中まで書かれることはない) | 進む |
+| 分身が記録を変え、その実行中に記録か archive が別に更新された | `分身の実行中に <ファイル名> が別に更新されたため、分身の結果はどちらのファイルにも書き戻しませんでした。compact 後に /prepare-context で追記してください`。どちらのファイルも書き戻さない (片方だけだと archive へ移した旧決定が消えうる)。比較は起動時の写しとの内容で行う | 進む |
+| 反映済み・キー未解決 | 無音 | 進む |
+
+- 文脈が溢れたときの reactive compact は上限付近で始まるため、分身も入りきらず失敗することがある。そのときは通知だけ出す
+- 分身は本体の prompt cache に乗る (約24万トークンの対話セッションで実測: cache_read 23.6万 / cache_creation 0.9万)
+- 待ち時間は小さなセッションで約 10 秒。大きな文脈では未計測 (数十秒〜1、2分の見込み)
+
+## ログ
+
+`~/.claude/contexts/prepare-context.log.jsonl` に1行1イベントで追記する (環境変数 `PREPARE_CONTEXT_LOG` で変更可)。どのイベントにも `ts`・`event`・`agent`・`session_id`・`key` が付く。
+
+| event | いつ | 主な項目 |
+| --- | --- | --- |
+| `notify` | Stop で未反映を通知したとき | `reasons`・`last_work` |
+| `record_turn` | 本体が記録を書いたターンの Stop | `record_usage` (記録を書いた API 呼び出しのトークン)・`turn_usage` (ターン全体) |
+| `precompact` | PreCompact のたび | `action` (`skipped` / `recorded` / `no_change` / `failed`)・`reason`・`trigger`・`pre_tokens` (compact 前の文脈)・`model`・`duration_ms`・`fork` (分身の `usage`・`num_turns`・`result` の先頭)・`written`・`stderr` |
+
+分身の `total_cost_usd` は `fork.total_cost_usd_cumulative` として残す。`--resume` で元セッションの累計費用が復元されて足されることがあり、分身単独の値ではない。分身単独の量は `fork.usage` のトークン数で見る。
+
+## 手で試す
+
+分身の起動は、小さなセッションを作って PreCompact フックに入力を渡すと試せる。scratch のリポジトリを非 default branch にして使う (記録は `~/.claude/contexts/<repo>/<branch>/` に書かれる)。
+
+```bash
+cd "$(mktemp -d)" && git init -q && git checkout -q -b pc-try && git commit -q --allow-empty -m init
+# 決定と Write を含む小さなセッションを作る
+SID=$(claude -p --model opus --permission-mode acceptEdits --settings '{"disableAllHooks":true}' --output-format json \
+  "テスト。保存先は Redis ではなく SQLite に決めた (理由: 運用するサーバーを増やさない)。Write ツールで cache.conf に backend=sqlite と書いて" </dev/null | jq -r .session_id)
+T=$(find ~/.claude/projects -name "$SID.jsonl")
+# PreCompact フックを手で呼ぶ (ログは手元のファイルへ)
+printf '{"session_id":"%s","transcript_path":"%s","cwd":"%s","trigger":"manual"}' "$SID" "$T" "$PWD" \
+  | PREPARE_CONTEXT_LOG=./log.jsonl <このディレクトリ>/scripts/claude/pre-compact.sh
+cat ~/.claude/contexts/"$(basename "$PWD")"/pc-try/CONTEXT.md; jq . log.jsonl
+# 同じ入力を scripts/claude/stop.sh に渡すと通知の判定を試せる
+```
+
+失敗の経路は `PREPARE_CONTEXT_FORK_TIMEOUT=2` (タイムアウト) や `PREPARE_CONTEXT_FORK_MODEL=no-such-model` (分身の失敗) で試せる。
 
 ## 意図的にやらないこと
 
 | やらないこと | 理由 |
 | --- | --- |
-| 記録の自動生成 | 信号とノイズの仕分けに LLM 判断が必要。明示コマンドで行う |
+| compact 以外での記録の自動生成 | 信号とノイズの仕分けに LLM 判断が必要で、全文を持つ本体か分身でないと判断や現在地を落とす。本体が区切りで書き、compact の直前だけ分身に書かせる |
+| `Stop` でのブロック | 締めの返答が最後のメッセージになり本文が読めなくなる (「未反映の通知」を参照) |
 | 指摘・事実の一般化 (`CLAUDE.md` / `.claude/rules/` への昇格) | **スコープ外。**知識ベースの蓄積であって、compact とセッションを跨いで決定を保つという目的とは別物。一般化できる事実が出てきたら、その場で `CLAUDE.md` に書けば済む |
-| `PreCompact` フック | コマンドフックは記録を書けず、出せるのは指示文のみ。それが読まれる時点で素材は圧縮済み。記録の再注入は `SessionStart` (source=`compact`) が担保する |
+| `SessionEnd` (`/clear`・終了) での分身の起動 | 未検証。閉じる前は本人が `/prepare-context` を打つ運用にしている |
 | LLM 判定の `Stop` フック (プロンプト型) | 毎回の停止で走るためコストが読めない。条件付きのコマンド型に限る |
 | `commands/` | スキルが引数を受け取れ (`/prepare-context 設計`) 自然言語でも発動するため、規約と入口を兼ねられる。入口を二重化しない |
 | リポジトリ内への記録の配置 | `.gitignore` と PR の diff を汚さない。個人の作業スタイルであってリポジトリの規約ではない |
@@ -172,10 +272,15 @@ default branch で自動解決を拒むのは、同一リポジトリの別タ�
 ```
 prepare-context/
   .claude-plugin/plugin.json
-  hooks/hooks.json                                SessionStart / Stop
+  hooks/hooks.json                                SessionStart / Stop / PreCompact
+  scripts/lib.sh                                  共通処理 (キー解決・ログ・記録の基準)
+  scripts/pending.sh                              未反映の判定 (エージェントによらない)
   scripts/resolve-key.sh                          キー解決 (フックとスキルの両方から呼ぶ)
   scripts/set-key.sh                              明示キーを worktree に紐付けて設定
   scripts/load-record.sh                          SessionStart 本体
-  scripts/check-record.sh                         Stop 本体 (記録が古ければ追記を促す)
+  scripts/claude/transcript.jq                    transcript の読み方 (発言・compact 境界・記録への接触)
+  scripts/claude/events.sh                        transcript → 判定の入力
+  scripts/claude/stop.sh                          Stop 本体 (未反映を画面に知らせる)
+  scripts/claude/pre-compact.sh                   PreCompact 本体 (分身に記録させる)
   skills/prepare-context/SKILL.md                 判断基準と入口
 ```

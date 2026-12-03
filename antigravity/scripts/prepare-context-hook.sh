@@ -25,17 +25,15 @@ if [ ! -d "$PLUGIN_ROOT" ]; then
   exit 0
 fi
 
-# キー解決
-KEY=$(bash "$PLUGIN_ROOT/scripts/resolve-key.sh" 2>/dev/null) || {
+. "$PLUGIN_ROOT/scripts/lib.sh"
+pc_resolve 2>/dev/null || {
   echo "{}"
   exit 0
 }
-
-DIR="$HOME/.claude/contexts/$KEY"
-RECORD="$DIR/CONTEXT.md"
+WHEN=$(pc_when)
 
 if [ ! -f "$RECORD" ]; then
-  MSG=$(printf 'prepare-context: `%s` の引き継ぎ記録はまだありません。設計が固まった時点で `/prepare-context 設計` を実行し、%s に書き出してください。' "$KEY" "$RECORD")
+  MSG=$(printf 'prepare-context: `%s` の引き継ぎ記録はまだありません。\n%s' "$KEY" "$WHEN")
   jq -n --arg msg "$MSG" '{"injectSteps": [{"ephemeralMessage": $msg}]}'
   exit 0
 fi
@@ -52,5 +50,6 @@ if [ "$BYTES" -gt "$MAX_BYTES" ]; then
   WARNING=$(printf '\n---\nprepare-context: 記録が警報水準を超えています (%s bytes / 水準 %s bytes)。肥大化していないか点検してください。' "$BYTES" "$MAX_BYTES")
   FULL_MSG="${FULL_MSG}${WARNING}"
 fi
+FULL_MSG="${FULL_MSG}"$'\n\n---\n'"${WHEN}"
 
 jq -n --arg msg "$FULL_MSG" '{"injectSteps": [{"ephemeralMessage": $msg}]}'
