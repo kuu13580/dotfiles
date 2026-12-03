@@ -1,4 +1,5 @@
-export type MdSegment = { kind: 'md' | 'pre' | 'mermaid'; text: string }
+// `fence` is a mermaid segment's whole fence as written, shown when it cannot be drawn.
+export type MdSegment = { kind: 'md' | 'pre' | 'mermaid'; text: string; fence?: string }
 
 // `leaf` renders the whole file with `leaf --inline` instead of the built-in Markdown.
 export type MdMode = 'builtin' | 'leaf'

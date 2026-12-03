@@ -121,8 +121,9 @@ export function split(raw: string): MdSegment[] {
     if (open[2]!.toLowerCase() === 'mermaid') {
       const start = offsets[i]!
       if (start > at) segments.push({ kind: 'md', text: raw.slice(at, start) })
-      segments.push({ kind: 'mermaid', text: raw.slice(offsets[i + 1], offsets[close]) })
-      at = offsets[close]! + lines[close]!.length
+      const whole = raw.slice(start, offsets[close]! + lines[close]!.length)
+      segments.push({ kind: 'mermaid', text: raw.slice(offsets[i + 1], offsets[close]), fence: whole })
+      at = start + whole.length
     }
     i = close + 1
   }
@@ -187,7 +188,7 @@ async function drawSegments($: EngineInterface, e: any, segments: MdSegment[], c
     }
     const text = s.kind === 'pre' ? s.text : e.surface === 'terminal' ? await toAscii($, s.text, cols) : ''
     if (!text) {
-      out.push(<Markdown key={`s${i}`} text={'```mermaid\n' + s.text + '```'} />)
+      out.push(<Markdown key={`s${i}`} text={s.fence ?? '```mermaid\n' + s.text + '```'} />)
     } else if (e.surface === 'terminal') {
       out.push(asciiBox($, e, text, `s${i}`))
     } else {
@@ -205,7 +206,7 @@ export async function drawFences($: EngineInterface, text: string, columns: numb
       if (s.kind !== 'mermaid') return s.text
       await hintInstall($)
       const ascii = await toAscii($, s.text, fenceCols(columns))
-      return ascii ? '```text\n' + ascii + '\n```' : '```mermaid\n' + s.text + '```'
+      return ascii ? '```text\n' + ascii + '\n```' : (s.fence ?? '```mermaid\n' + s.text + '```')
     }),
   )
   return parts.join('')

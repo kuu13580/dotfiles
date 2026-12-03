@@ -176,9 +176,9 @@ test('drawFences: 閉じた mermaid だけ text フェンスの図にする', as
   expect(stdin).toEqual(['```mermaid\ngraph TD\n  A-->B\n```\n'])
 })
 
-test('drawFences: leaf が図にできなければ本文を変えない (大文字の Mermaid も対象)', async () => {
-  const text = '```mermaid\nA-->B\n```\n\n```Mermaid\nC-->D\n```\n'
-  expect(await drawFences(fake(false), text, 60)).toBe(text.replace('```Mermaid', '```mermaid'))
+test('drawFences: leaf が図にできなければ書かれたフェンスのまま返す (大文字の Mermaid・4 つの ` も)', async () => {
+  const text = '```mermaid\nA-->B\n```\n\n````Mermaid\nC-->D\n```\nE\n````\n'
+  expect(await drawFences(fake(false), text, 60)).toBe(text)
 })
 
 test('split: 他のコードフェンスの中の mermaid は図にしない', () => {
@@ -186,7 +186,7 @@ test('split: 他のコードフェンスの中の mermaid は図にしない', (
   expect(split(nested).some(s => s.kind === 'mermaid')).toBe(false)
   expect(split('```ts\nx\n```\n~~~mermaid\nA-->B\n~~~\n後ろ')).toEqual([
     { kind: 'md', text: '```ts\nx\n```\n' },
-    { kind: 'mermaid', text: 'A-->B\n' },
+    { kind: 'mermaid', text: 'A-->B\n', fence: '~~~mermaid\nA-->B\n~~~' },
     { kind: 'md', text: '\n後ろ' },
   ])
   expect(split('```mermaid\ngraph TD\n').some(s => s.kind === 'mermaid')).toBe(false)

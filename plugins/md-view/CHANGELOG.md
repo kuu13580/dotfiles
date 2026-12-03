@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 返答を自前で描く mod (code-peek) 向けに `$.mdView.drawFences({ text, columns })` を足した。本文の mermaid フェンスを、図にした `text` フェンスに置き換えて返す
 
+### Fixed
+
+- 図にできなかった mermaid を、書かれたフェンスのまま表示する。4つ以上のバッククォートのフェンスを3つに書き直していたため、本文中にバッククォート3つの行があるとブロックが途中で閉じていた (`/md` の pane も同じ)
+
 ## [0.2.0] - 2026-11-11
 
 ### Changed
