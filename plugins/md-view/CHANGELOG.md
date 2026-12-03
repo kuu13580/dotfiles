@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-03
+
+### Changed
+
+- 返答の mermaid は、返答全体の本文を書き換えるのをやめ、本体が返答のコードフェンスを1つずつ描く `CodeBlock` に図を返して描くようにした。閉じたフェンスだけを図にする。Claude Code 2.1.332 以降が必要
+
+### Added
+
+- 返答を自前で描く mod (code-peek) 向けに `$.mdView.drawFences({ text, columns })` を足した。本文の mermaid フェンスを、図にした `text` フェンスに置き換えて返す
+
 ## [0.2.0] - 2026-11-11
 
 ### Changed

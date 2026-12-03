@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-03
+
+### Fixed
+
+- fullscreen 表示の端末で、ファイル参照を含む返答の mermaid が md-view で図にならなかった。code-peek が返答を自前で描くため、後ろの mod の描画が呼ばれていなかった。md-view があれば、自前で描く前に md-view の `$.mdView.drawFences` で mermaid を図にする
+
 ## [0.3.0] - 2026-11-30
 
 ### Added

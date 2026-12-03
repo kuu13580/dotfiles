@@ -161,6 +161,36 @@ describe('pane', () => {
     expect((await pane.find({ type: 'Code' }))?.props.startLine).toBe(undefined)
   })
 
+  test('mermaid in a message it draws goes through md-view when md-view is loaded', async ($, on) => {
+    engine(on)
+    const seen: { text: string; columns: number }[] = []
+    on('engine.create', async (_, e, next) => ({
+      ...(await next(e)),
+      mdView: { drawFences: async (x: { text: string; columns: number }) => (seen.push(x), x.text.replace('```mermaid\nA-->B\n```', '```text\n[A]->[B]\n```')) },
+    }))
+    const msg = await mountMessage($, 'at `api.ts:50`\n\n```mermaid\nA-->B\n```\n')
+    expect((await msg.find({ key: 'code-peek-refs' }))?.props.text).toBe('at [`api.ts:50`](file:api.ts#L50)\n\n```text\n[A]->[B]\n```\n')
+    expect(seen.map(x => x.columns)).toEqual([120])
+  })
+
+  test('refs inside a ~~~ mermaid fence are left for md-view to draw, not linked', async ($, on) => {
+    engine(on)
+    const seen: string[] = []
+    on('engine.create', async (_, e, next) => ({
+      ...(await next(e)),
+      mdView: { drawFences: async (x: { text: string; columns: number }) => (seen.push(x.text), x.text.replace(/~~~mermaid[\s\S]*?~~~/, '```text\n[api.ts:12]\n```')) },
+    }))
+    const msg = await mountMessage($, 'at `api.ts:50`\n\n~~~mermaid\nA[api.ts:12]-->B\n~~~\n')
+    expect(seen).toEqual(['at `api.ts:50`\n\n~~~mermaid\nA[api.ts:12]-->B\n~~~\n'])
+    expect((await msg.find({ key: 'code-peek-refs' }))?.props.text).toBe('at [`api.ts:50`](file:api.ts#L50)\n\n```text\n[api.ts:12]\n```\n')
+  })
+
+  test('without md-view, mermaid stays as written and the refs still link', async ($, on) => {
+    engine(on)
+    const msg = await mountMessage($, 'at `api.ts:50`\n\n```mermaid\nA-->B\n```\n')
+    expect((await msg.find({ key: 'code-peek-refs' }))?.props.text).toBe('at [`api.ts:50`](file:api.ts#L50)\n\n```mermaid\nA-->B\n```\n')
+  })
+
   test('outside the fullscreen terminal the message is left to the engine', async ($, on) => {
     engine(on)
     const msg = await mountMessage($, 'at `api.ts:50`', false)

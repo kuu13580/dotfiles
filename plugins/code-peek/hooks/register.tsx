@@ -225,6 +225,17 @@ export const peek = async ($: EngineInterface, ref: Ref) => {
   await $.ui.open({ id: PANE, title: refKey(found.length === 1 ? { ...ref, path: found[0]!.display } : ref) })
 }
 
+type WithMdView = { mdView: { drawFences(e: { text: string; columns: number }): Promise<string> } }
+
+// 自前で描くと他の mod の CodeBlock フックが呼ばれないため、md-view があれば mermaid を図にしてもらう
+async function drawMermaid($: EngineInterface, text: string, columns: number) {
+  try {
+    return await ($ as EngineInterface & WithMdView).mdView.drawFences({ text, columns })
+  } catch {
+    return text
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -260,7 +271,10 @@ export const register: Register = on => {
   // Clicks only reach plugins in the fullscreen terminal; elsewhere the engine's own rendering is kept.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || !e.viewport?.isFullscreen) return next(e)
-    const linked = linkify(e.props.text, await $.env.get('HOME'))
+    const home = await $.env.get('HOME')
+    if (linkify(e.props.text, home).hrefs.length === 0) return next(e)
+    // linkify は ``` のフェンスしか飛ばさないため、~~~ の mermaid の中を書き換える前に図にする
+    const linked = linkify(await drawMermaid($, e.props.text, e.viewport.columns), home)
     if (linked.hrefs.length === 0) return next(e)
     const { Markdown } = $.ui.resolve(e)
     return (

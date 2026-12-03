@@ -10,7 +10,8 @@ Desktop の Claude Code タブは mermaid を自前で図にするため、md-vi
 
 | 対象 | 動作 |
 | --- | --- |
-| 端末の返答中の mermaid | `leaf --inline plain:<幅>` の ASCII 図を ```` ```text ```` フェンスに差し替えて表示する。保存される本文は元のまま (ctrl+o で原文)。```` ````markdown ```` など他のコードフェンスの中に書かれた mermaid は図にしない |
+| 端末の返答中の mermaid | 閉じた mermaid フェンスを、`leaf --inline plain:<幅>` の ASCII 図に置き換えて表示する。保存される本文と `/copy` は元のまま。リスト・引用の中や ```` ````markdown ```` など他のコードフェンスの中に書かれた mermaid は図にしない。Claude Code 2.1.332 以降が必要 |
+| 他の mod 向けの `$.mdView.drawFences` | 返答を自前で描く mod (code-peek など) では上の描画が呼ばれないため、本文の mermaid フェンスを図にした ```` ```text ```` フェンスに置き換えて返す |
 | `/md [path]` | Markdown ファイルを pane に表示する。引数なしは直前に表示したファイル。本文は Claude の返答と同じ Markdown 描画で、端末では mermaid を上と同じ方法で図にする |
 | pane のボタン | `l`: leaf で全文を描画する表示との切替 / `f`: Claude が Write・Edit した .md への追従の ON・OFF (pane を開いている間だけ) / `r`: 再読込 |
 | ファイルの更新 | pane を開いている間、1.5 秒ごとに更新日時と pane 幅を確認し、変わっていれば描き直す |
@@ -47,9 +48,9 @@ md-view/
 ├── .claude-plugin/plugin.json
 ├── hooks/
 │   ├── hooks.json
-│   ├── register.tsx        # 返答の mermaid 描画 / /md pane / システムプロンプトの一節
+│   ├── register.tsx        # 返答の mermaid 描画 / $.mdView / /md pane / システムプロンプトの一節
 │   └── register.test.tsx   # claude plugin test plugins/md-view
-├── types/index.d.ts        # $.state の型 (md-view.view)
+├── types/index.d.ts        # $.state の型 (md-view.view) と $.mdView の契約
 ├── docs/
 │   ├── demo.md             # 動作確認用の図 3 つ
 │   └── images/terminal.png
