@@ -3,8 +3,9 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Level, Option } from '../types'
-import { CLASSIFIER, JUDGE_TIMEOUT_MS, asLevel, compose, decide, head, isRouted, noticeOf, optionsOf, plan, skipReason, tail } from './route'
+import { JUDGE_TIMEOUT_MS, asLevel, compose, decide, head, isRouted, noticeOf, optionsOf, plan, skipReason, tail } from './route'
 import type { Decision, Why } from './route'
+import { CLASSIFIER } from './rubric'
 
 // Picks the main thread's effort per prompt (low / medium / high / xhigh) with
 // one Haiku call, and rewrites each request of the turn to it. A pick of
