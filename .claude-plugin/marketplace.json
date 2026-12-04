@@ -82,7 +82,7 @@
     {
       "name": "effort-router",
       "source": "./plugins/effort-router",
-      "description": "プロンプトごとに effort (low/medium/high/xhigh) を Haiku の判定で選び、長いターンは途中で1段上げる mod。claude -p・CLAUDE_CODE_EFFORT_LEVEL・--effort で起動したセッションでは何もしない"
+      "description": "プロンプトごとに effort (low/medium/high/xhigh) を Haiku の判定で選ぶ mod。claude -p・CLAUDE_CODE_EFFORT_LEVEL・--effort で起動したセッションでは何もしない"
     }
   ]
 }

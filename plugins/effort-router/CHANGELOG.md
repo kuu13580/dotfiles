@@ -15,3 +15,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - 元の mod の `/effort-router eval` と評価セット
+- 元の mod の、長いターンで途中から1段上げる処理・選択肢や提案の中身で短い返事を判定する処理・`AskUserQuestion` の回答での判定し直し・プロンプトの出どころの追跡
