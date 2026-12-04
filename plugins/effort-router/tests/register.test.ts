@@ -2,9 +2,12 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+// What each model request of the running turn answers, in turn.
+const replies: string[] = []
+
 // The engine beneath the plugin: the classifier answers from `answers` in turn
 // (an Error is a call that timed out), each model request records the effort
-// it was sent with, and the rest simply completes.
+// it was sent with and answers from `replies`, and the rest simply completes.
 function world(on: On, answers: Array<string | Error>) {
   mock.store(on)
   mock.clock(on)
@@ -25,7 +28,7 @@ function world(on: On, answers: Array<string | Error>) {
   on('turn.start', async ($, e) => ({ turnId: e.turnId }))
   on('turn.step', async function* ($, e) {
     seen.sent.push(e.effort)
-    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
+    return { turnId: e.turnId, index: e.index, answer: replies.shift() ?? '', toolUses: [], stopReason: 'end_turn', usage: null }
   })
   on('turn.complete', async ($, e) => ({ text: e.answer }))
   on('session.start', async ($, e) => ({ cwd: e.cwd }))
@@ -52,7 +55,8 @@ function launch(on: On, cmdline: string) {
 }
 
 let ids = 0
-// One turn of `steps` model requests; `between` runs after the request at each index.
+// One turn of `steps` model requests answering `texts` in turn; `between`
+// runs after the request at each index.
 async function turn(
   $: Engine,
   text: string,
@@ -60,12 +64,14 @@ async function turn(
     agentId?: string
     effort?: 'low' | 'medium' | 'high' | 'xhigh' | undefined
     answer?: string
+    texts?: string[]
     model?: string
     steps?: number
     between?: (index: number) => Promise<unknown>
   } = {},
 ) {
   const turnId = `t${++ids}`
+  replies.splice(0, replies.length, ...(opts.texts ?? []))
   await $.turn.start({ text, turnId, ...(opts.agentId ? { agentId: opts.agentId } : {}) })
   for (let index = 0; index < (opts.steps ?? 1); index++) {
     const stream = $.turn.step({
@@ -121,15 +127,54 @@ describe('effort-router', () => {
     expect(seen.status.slice(1)).toEqual(['high (task notice, kept)', 'high (agent message, kept)', 'high (continuation, kept)'])
   })
 
-  test('a follow-up keeps the previous level; a short prompt naming its own work is judged', async ($, on) => {
+  test('an agreement to no proposal keeps the previous level; a short prompt naming its own work is judged', async ($, on) => {
     const seen = world(on, ['low', 'xhigh'])
-    await turn($, LONG)
+    await turn($, LONG, { answer: '直しました。' })
     await turn($, 'はい、進めてください')
-    await turn($, '2で')
+    await turn($, '続けて')
     await turn($, 'リポジトリ全体を監査して')
     expect(seen.inputs.length).toBe(2)
+    expect(seen.inputs[1]!.split('\n').pop()).toBe('[request chars=12] リポジトリ全体を監査して')
     expect(seen.sent).toEqual(['low', 'low', 'low', 'xhigh'])
     expect(seen.status[1]).toBe('low (short prompt, kept)')
+  })
+
+  test('a short reply to a question is judged as the work it agrees to', async ($, on) => {
+    const seen = world(on, ['low', 'high'])
+    await turn($, LONG, { answer: 'テストが落ちました。原因を調べて直しますか？' })
+    await turn($, 'はい')
+    expect(seen.inputs[1]).toContain('[prev_answer_tail] テストが落ちました。原因を調べて直しますか？')
+    expect(seen.inputs[1]!.split('\n').pop()).toBe('[request] go ahead with what [prev_answer_tail] proposed (the reply was: はい)')
+    expect(seen.sent).toEqual(['low', 'high'])
+    expect(seen.status.at(-1)).toBe('high (reply to question)')
+  })
+
+  test('a picked option is judged by its text', async ($, on) => {
+    const seen = world(on, ['xhigh', 'medium'])
+    await turn($, LONG, { answer: '設計しました。\n1. 案2で実装を進める\n2. 設計を見直す\n3. コミットして終了' })
+    await turn($, '3で')
+    expect(seen.inputs[1]).toContain('[selected] 3: コミットして終了')
+    expect(seen.sent).toEqual(['xhigh', 'medium'])
+    expect(seen.status.at(-1)).toBe('medium (choice 3)')
+  })
+
+  test('options offered before a tool call count when a closing line ends the turn; the final ones win', async ($, on) => {
+    const seen = world(on, ['xhigh', 'medium', 'high', 'low'])
+    const offer = '設計しました。\n1. 案2で実装を進める\n2. 設計を見直す\n3. コミットして終了'
+    await turn($, LONG, { steps: 2, texts: [offer, '結果が届いたらお知らせします。'], answer: '結果が届いたらお知らせします。' })
+    await turn($, '3')
+    expect(seen.inputs[1]).toContain('[selected] 3: コミットして終了')
+    const final = '直しました。\n1. コミットする\n2. 続けて直す\n3. 終了する'
+    await turn($, LONG, { steps: 2, texts: [offer, final], answer: final })
+    await turn($, '3')
+    expect(seen.inputs[3]).toContain('[selected] 3: 終了する')
+  })
+
+  test('a number that was not offered is judged as a plain short prompt', async ($, on) => {
+    const seen = world(on, ['high', 'medium'])
+    await turn($, LONG, { answer: '1. 直す\n2. 残す\n以上で完了です。' })
+    await turn($, '5')
+    expect(seen.inputs[1]!.split('\n').pop()).toBe('[request chars=1] 5')
   })
 
   test('a first follow-up runs at the session effort', async ($, on) => {
