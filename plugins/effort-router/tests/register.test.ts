@@ -129,45 +129,25 @@ describe('effort-router', () => {
     expect(seen.status.slice(1)).toEqual(['high (task notice, kept)', 'high (agent message, kept)', 'high (continuation, kept)'])
   })
 
-  test('an agreement to no proposal keeps the previous level; a short prompt naming its own work is judged', async ($, on) => {
-    const seen = world(on, ['low', 'xhigh'])
-    await turn($, LONG, { answer: '直しました。' })
-    await turn($, 'はい、進めてください')
-    await turn($, '続けて')
-    await turn($, 'リポジトリ全体を監査して')
-    expect(seen.inputs.length).toBe(2)
-    expect(seen.inputs[1]!.split('\n').pop()).toBe('[request chars=12] リポジトリ全体を監査して')
-    expect(seen.sent).toEqual(['low', 'low', 'low', 'xhigh'])
-    expect(seen.status[1]).toBe('low (short prompt, kept)')
-  })
-
-  test('a short reply to a question is judged as the work it agrees to', async ($, on) => {
-    const seen = world(on, ['low', 'high'])
-    await turn($, LONG, { answer: 'テストが落ちました。原因を調べて直しますか？' })
-    await turn($, 'はい')
-    expect(seen.inputs[1]).toContain('[prev_answer_tail] テストが落ちました。原因を調べて直しますか？')
-    expect(seen.inputs[1]!.split('\n').pop()).toBe('[request] go ahead with what [prev_answer_tail] proposed (the reply was: はい)')
-    expect(seen.sent).toEqual(['low', 'high'])
-    expect(seen.status.at(-1)).toBe('high (reply to question)')
-  })
-
-  test('a picked option is judged by its text', async ($, on) => {
-    const seen = world(on, ['xhigh', 'medium'])
+  test('a short reply is judged with the previous answer and the options it offered', async ($, on) => {
+    const seen = world(on, ['xhigh', 'medium', 'low'])
     await turn($, LONG, { answer: '設計しました。\n1. 案2で実装を進める\n2. 設計を見直す\n3. コミットして終了' })
     await turn($, '3で')
-    expect(seen.inputs[1]).toContain('[selected] 3: コミットして終了')
-    expect(seen.sent).toEqual(['xhigh', 'medium'])
-    expect(seen.status.at(-1)).toBe('medium (choice 3)')
+    expect(seen.inputs[1]).toContain('[prev_options] 1: 案2で実装を進める | 2: 設計を見直す | 3: コミットして終了')
+    expect(seen.inputs[1]!.split('\n').pop()).toBe('[request] 3で')
+    await turn($, 'ありがとう')
+    expect(seen.inputs.length).toBe(3)
+    expect(seen.sent).toEqual(['xhigh', 'medium', 'low'])
+    expect(seen.status).toEqual(['xhigh', 'medium', 'low'])
   })
 
-  test('off forgets the turn before it: a pick after on is a plain prompt', async ($, on) => {
+  test('off forgets the turn before it', async ($, on) => {
     const seen = world(on, ['xhigh', 'medium'])
     await turn($, LONG, { answer: '設計しました。\n1. コミットして終了\n2. 全体を再設計する' })
     await run($, 'off')
     await run($, 'on')
     await turn($, '2で')
-    expect(seen.inputs[1]).not.toContain('[selected]')
-    expect(seen.status.at(-1)).toBe('medium')
+    expect(seen.inputs[1]).not.toContain('\n[prev_request] ')
   })
 
   test('/effort typed while the judgment runs holds for this turn', async ($, on) => {
@@ -188,25 +168,11 @@ describe('effort-router', () => {
     const offer = '設計しました。\n1. 案2で実装を進める\n2. 設計を見直す\n3. コミットして終了'
     await turn($, LONG, { steps: 2, texts: [offer, '結果が届いたらお知らせします。'], answer: '結果が届いたらお知らせします。' })
     await turn($, '3')
-    expect(seen.inputs[1]).toContain('[selected] 3: コミットして終了')
+    expect(seen.inputs[1]).toContain('[prev_options] 1: 案2で実装を進める | 2: 設計を見直す | 3: コミットして終了')
     const final = '直しました。\n1. コミットする\n2. 続けて直す\n3. 終了する'
     await turn($, LONG, { steps: 2, texts: [offer, final], answer: final })
     await turn($, '3')
-    expect(seen.inputs[3]).toContain('[selected] 3: 終了する')
-  })
-
-  test('a number that was not offered is judged as a plain short prompt', async ($, on) => {
-    const seen = world(on, ['high', 'medium'])
-    await turn($, LONG, { answer: '1. 直す\n2. 残す\n以上で完了です。' })
-    await turn($, '5')
-    expect(seen.inputs[1]!.split('\n').pop()).toBe('[request chars=1] 5')
-  })
-
-  test('a first follow-up runs at the session effort', async ($, on) => {
-    const seen = world(on, [])
-    await turn($, '続けて')
-    expect(seen.sent).toEqual(['xhigh'])
-    expect(seen.status).toEqual(['xhigh (session effort)'])
+    expect(seen.inputs[3]).toContain('[prev_options] 1: コミットする | 2: 続けて直す | 3: 終了する')
   })
 
   test('a turn stopped before its first request leaves the one before it to carry on from', async ($, on) => {
@@ -284,13 +250,13 @@ describe('effort-router', () => {
 
   for (const reason of ['clear', 'resume'] as const) {
     test(`${reason} forgets the previous turn and a pending /effort`, async ($, on) => {
-      const seen = world(on, ['high'])
+      const seen = world(on, ['high', 'low'])
       await turn($, LONG, { answer: '原因を調べて直しますか？' })
       await effort($, 'medium')
       await $.session.end({ reason, sessionId: 's1', resume: { id: 's1' } })
       await turn($, 'OK')
-      expect(seen.inputs.length).toBe(1)
-      expect(seen.status.at(-1)).toBe('xhigh (session effort)')
+      expect(seen.inputs[1]).not.toContain('\n[prev_request] ')
+      expect(seen.sent).toEqual(['high', 'low'])
     })
   }
 

@@ -3,18 +3,16 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Level, Option } from '../types'
-import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, asLevel, compose, decide, head, isRouted, noticeOf, optionsOf, plan, skipReason, tail } from './route'
+import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, asLevel, compose, decide, head, isRouted, noticeOf, optionsOf, skipReason, tail } from './route'
 import type { Decision, Why } from './route'
 import { CLASSIFIER } from './rubric'
 
 // Picks the main thread's effort per prompt (low / medium / high / xhigh) with
-// one Haiku call, and rewrites each request of the turn to it. A pick of
-// offered options ("2で") is judged by what the options name, and a short
-// agreement ("OK") by what the previous answer proposed; an agreement to no
-// proposal, or a prompt that is not the person's request, carries the
-// previous level unjudged. A typed /effort runs as set for one turn. A session
-// whose effort was fixed at launch (`-p`, CLAUDE_CODE_EFFORT_LEVEL, `--effort`)
-// is left alone whole. The model is never changed.
+// one Haiku call, and rewrites each request of the turn to it. A prompt that
+// is not the person's request carries the previous level unjudged. A typed
+// /effort runs as set for one turn. A session whose effort was fixed at
+// launch (`-p`, CLAUDE_CODE_EFFORT_LEVEL, `--effort`) is left alone whole.
+// The model is never changed.
 
 const LOG_KEY = 'log'
 const MODE_KEY = 'mode'
@@ -25,8 +23,6 @@ const prevTurn = atom({ plugin: 'effort-router', key: 'prev' } as const, null)
 type Turn = Decision & {
   request: string
   notice: string | null
-  // The keys of the offered options this prompt picked ("1,3").
-  picked: string | null
   // The options the last step that offered any offered: a closing line
   // after a tool call ends the turn's answer without them.
   offer?: Option[]
@@ -44,7 +40,6 @@ type LogEntry = {
   level: Level | null
   why: Why
   notice?: string
-  picked?: string
   steps: number
   durationMs: number
   outputTokens: number | null
@@ -135,7 +130,6 @@ export const register: Register = on => {
     const prevLevel = prev?.level ?? null
     const notice = noticeOf(e.text)
     let decision: Decision
-    let picked: string | null = null
     if (manualNext) {
       // A notice before the person's next prompt runs as set too.
       if (notice === null) manualNext = false
@@ -143,13 +137,7 @@ export const register: Register = on => {
     } else if (notice !== null) {
       decision = { level: prevLevel, why: 'notice' }
     } else {
-      const route = plan(e.text, prev)
-      if (route.kind === 'keep') {
-        decision = { level: prevLevel, why: 'short' }
-      } else {
-        decision = decide(await judge($, compose(e.text, prev, route)), prevLevel, route.why)
-        if (route.selected.length > 0) picked = route.selected.map(one => one.key).join(',')
-      }
+      decision = decide(await judge($, compose(e.text, prev)), prevLevel)
     }
     // A /effort typed while the judgment ran holds for this turn.
     if (manualNext && notice === null) {
@@ -157,8 +145,8 @@ export const register: Register = on => {
       decision = { level: null, why: 'manual' }
     }
     current = e.turnId
-    turns.set(e.turnId, { ...decision, request: e.text, notice, picked, prev: prevLevel, steps: 0, applied: null })
-    if (decision.level !== null) $.ui.status(label(decision.level, decision.why, notice ?? picked))
+    turns.set(e.turnId, { ...decision, request: e.text, notice, prev: prevLevel, steps: 0, applied: null })
+    if (decision.level !== null) $.ui.status(label(decision.level, decision.why, notice))
     return next(e)
   })
 
@@ -199,7 +187,6 @@ export const register: Register = on => {
         level: turn.applied,
         why: turn.why,
         ...(turn.notice === null ? {} : { notice: turn.notice }),
-        ...(turn.picked === null ? {} : { picked: turn.picked }),
         steps: turn.steps,
         durationMs: e.durationMs,
         outputTokens: e.usage?.output_tokens ?? null,
@@ -229,13 +216,10 @@ async function* answered<C, R extends { answer: string }>(turn: Turn, stream: As
   return result
 }
 
-// The status line after the engine's "effort-router:" prefix. `note`: the
-// notice, or the keys of the options picked.
-function label(level: Level, why: Why, note: string | null): string {
+// The status line after the engine's "effort-router:" prefix.
+function label(level: Level, why: Why, notice: string | null): string {
   if (why === 'auto') return level
-  if (why === 'choice') return `${level} (choice ${note})`
-  if (why === 'reply') return `${level} (reply to question)`
-  return `${level} (${why === 'notice' ? note : why === 'short' ? 'short prompt' : why}, kept)`
+  return `${level} (${notice ?? why}, kept)`
 }
 
 // The classifier's answer, or an Error saying why there is none.
@@ -284,7 +268,7 @@ async function summarize($: EngineInterface): Promise<string> {
   }
   const table = [...rows].map(([key, row]) => `  ${key}: ${row.n} turns, avg ${Math.round(row.ms / row.n / 1000)}s`)
   const recent = log.slice(-10).map(one => {
-    const why = [one.why, one.notice ?? one.picked].filter(Boolean).join(' ')
+    const why = [one.why, one.notice].filter(Boolean).join(' ')
     return `  ${one.prev ?? '-'} -> ${one.level ?? '-'}\t${why}\t${one.steps} steps\t${Math.round(one.durationMs / 1000)}s\t${one.head}`
   })
   return [`${log.length} turns logged`, ...table, 'recent (prev -> level):', ...recent].join('\n')

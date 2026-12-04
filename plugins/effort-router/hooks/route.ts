@@ -1,6 +1,6 @@
 // Based on nextscape/ns-mods effort-router 0.12.1 (MIT, Copyright (c) 2026 Nextscape Inc.). See ../LICENSE.
 import type { Level, Option, Prev } from '../types'
-import { CHOICE_RULE, REPLY_RULE, RUBRIC } from './rubric'
+import { RUBRIC } from './rubric'
 
 // Pure routing logic: how the classifier's input is put together from the
 // rules in rubric.ts, and how its answer becomes the turn's effort. No `$`
@@ -11,11 +11,8 @@ export const LEVELS: readonly Level[] = ['low', 'medium', 'high', 'xhigh']
 // The turn waits for the judgment; past this the previous level stands.
 export const JUDGE_TIMEOUT_MS = 4_000
 
-const MIN_CHARS = 20
-
 const MAX_OPTIONS = 10
 const OPTION_CHARS = 150
-const ASK_TAIL_CHARS = 200
 
 const PREV_REQUEST_CHARS = 100
 const ANSWER_TAIL_CHARS = 300
@@ -140,79 +137,6 @@ export function optionsOf(answer: string): Option[] {
   return last
 }
 
-// The last question in the text, and what follows it.
-// Quoted text (its opening cut off by the tail too) and URLs ask nothing.
-const NOT_ASKING = /[「『][^」』]*[」』]|^[^「『」』]*[」』]|https?:\/\/\S+/g
-
-// Whether the answer ends by offering choices or asking something. A
-// recommendation may follow the question ("…しますか？推奨は1です。").
-export function asksOf(answer: string, options: readonly Option[]): boolean {
-  if (options.length > 0) return true
-  const end = tail(answer, ASK_TAIL_CHARS).replace(NOT_ASKING, '')
-  return /[?？]/.test(end) || /(ますか|でしょうか|しましょうか|いかがですか|ませんか)/.test(end)
-}
-
-const KEY = /\b(\d{1,2}|[A-Za-z])\b/g
-const FILLER =
-  /選択肢|オプション|option|and|please|お願い|おねがい|いたします|致します|します|ください|下さい|進めて|すすめて|して|やって|実行|でいい|いい|です|案|番|目|で|を|に|は|と|も|の|よ|ね|[\s、,。.．!！&+・/／~〜]/gi
-
-const RANGE = /(\d{1,2}|[A-Za-z])\s*[〜~～-]\s*(\d{1,2}|[A-Za-z])/g
-
-// "1〜3" as "1 2 3" and "A〜C" as "a b c", or null for a range that mixes
-// numbers and letters, runs backwards or past the options a list can hold.
-function spread(line: string): string | null {
-  let isRead = true
-  const spreadLine = line.replace(RANGE, (all, from: string, to: string) => {
-    const isNumber = /\d/.test(from)
-    const order = (key: string) => (isNumber ? Number(key) : key.toLowerCase().charCodeAt(0))
-    const [first, last] = [order(from), order(to)]
-    if (isNumber !== /\d/.test(to) || first >= last || last - first >= MAX_OPTIONS) {
-      isRead = false
-      return all
-    }
-    return Array.from({ length: last - first + 1 }, (_, i) => (isNumber ? String(first + i) : String.fromCharCode(first + i))).join(' ')
-  })
-  return isRead ? spreadLine : null
-}
-
-// The offered options a reply picks ("2", "2で", "1と3でお願いします",
-// "1〜3"), or null when it is anything else or names a key that was not
-// offered.
-export function picked(text: string, options: readonly Option[]): Option[] | null {
-  if (options.length === 0) return null
-  const line = spread(normalize(text).trim())
-  if (line === null) return null
-  const keys = [...line.matchAll(KEY)].map(found => found[1]!.toLowerCase())
-  if (keys.length === 0) return null
-  if (line.replace(KEY, '').replace(FILLER, '') !== '') return null
-  const chosen = keys.map(key => options.find(one => one.key === key))
-  if (chosen.some(one => one === undefined)) return null
-  return chosen.filter((one, i): one is Option => one !== undefined && chosen.indexOf(one) === i)
-}
-
-const AGREE =
-  /^(?:ok|okay|おk|おけ|おっけー|オッケー|はい|うん|ええ|了解|りょうかい|承知|yes|yep|sure|please|go|ahead|lgtm|お願い|おねがい|よろしく|頼む|頼みます|どうぞ|ぜひ|それで|これで|そう|いい|良い|進めて|すすめて|やって|続けて|つづけて|続き|続行|して|します|いたします|致します|ください|下さい|です|じゃあ|では|で|よ|ね)+$/
-
-// Whether the prompt only agrees or says go on ("OK", "はい、進めてください"),
-// naming no work of its own. "いいえ", "やめて", "でも" do not.
-export function isAgreement(text: string): boolean {
-  return AGREE.test(normalize(text).toLowerCase().replace(/[\s、,。.．!！~〜…・]/g, ''))
-}
-
-export type Route = { why: 'auto' | 'choice' | 'reply'; selected: readonly Option[] }
-export type Plan = { kind: 'keep' } | ({ kind: 'judge' } & Route)
-
-// How to read this prompt: a pick of offered options, a short agreement to
-// what the previous answer proposed or asked, a short agreement with nothing
-// to read it against (kept unjudged), or a request.
-export function plan(text: string, prev: Prev | null): Plan {
-  const selected = picked(text, prev?.options ?? [])
-  if (selected) return { kind: 'judge', why: 'choice', selected }
-  if (text.length >= MIN_CHARS || !isAgreement(text)) return { kind: 'judge', why: 'auto', selected: [] }
-  if (prev && asksOf(prev.answerTail, prev.options)) return { kind: 'judge', why: 'reply', selected: [] }
-  return { kind: 'keep' }
-}
-
 // Code and stack traces become markers: the signal stays, the tokens go.
 export function compact(text: string): string {
   return text
@@ -242,41 +166,33 @@ export function head(text: string, chars = PREV_REQUEST_CHARS): string {
   return line.length <= chars ? line : `${line.slice(0, chars)}…`
 }
 
-// What the classifier reads: the rubric, short excerpts of the previous turn,
-// then this request, compacted and clipped to its head and tail, and the
-// options it picked.
-export function compose(request: string, prev: Prev | null, route: Route = { why: 'auto', selected: [] }): string {
+// What the classifier reads: the rubric, short excerpts of the previous turn
+// and the options it offered, then this request, compacted and clipped to its
+// head and tail.
+export function compose(request: string, prev: Prev | null): string {
   const lines = [RUBRIC]
-  if (route.why === 'choice') lines.push(CHOICE_RULE)
-  if (route.why === 'reply') lines.push(REPLY_RULE)
-  if (prev) lines.push(`[prev_request] ${prev.request}`, `[prev_answer_tail] ${prev.answerTail}`)
+  if (prev) {
+    lines.push(`[prev_request] ${prev.request}`, `[prev_answer_tail] ${prev.answerTail}`)
+    if (prev.options.length > 0) lines.push(`[prev_options] ${prev.options.map(one => `${one.key}: ${one.text}`).join(' | ')}`)
+  }
   const text = compact(request)
   const clipped =
     text.length <= REQUEST_HEAD_CHARS + REQUEST_TAIL_CHARS
       ? text
       : `${text.slice(0, REQUEST_HEAD_CHARS)} … ${text.slice(-REQUEST_TAIL_CHARS)}`
-  // A bare "OK" pulls the judgment to low whatever it agrees to, so it is
-  // stated as the request for the proposed work.
-  lines.push(
-    route.why === 'reply'
-      ? `[request] go ahead with what [prev_answer_tail] proposed (the reply was: ${clipped})`
-      : `[request chars=${request.length}] ${clipped}`,
-  )
-  if (route.selected.length > 0) lines.push(`[selected] ${route.selected.map(one => `${one.key}: ${one.text}`).join(' | ')}`)
+  lines.push(`[request] ${clipped}`)
   return lines.join('\n')
 }
 
-// Why a turn runs at its level. Judged: `auto`, `choice` (picked offered
-// options), `reply` (agreed to what the previous answer proposed). Carrying
-// the previous level unjudged: `short` (an agreement with nothing to read it
-// against), `notice` (noticeOf), `unsure` (no label in the answer), `error`
+// Why a turn runs at its level. `auto`: judged. Carrying the previous level
+// unjudged: `notice` (noticeOf), `unsure` (no label in the answer), `error`
 // (the call failed). `manual`: set by /effort, the session's effort as is.
 // `level` null: the session's effort as is.
-export type Why = 'auto' | 'choice' | 'reply' | 'short' | 'notice' | 'manual' | 'unsure' | 'error'
+export type Why = 'auto' | 'notice' | 'manual' | 'unsure' | 'error'
 export type Decision = { level: Level | null; why: Why }
 
-export function decide(answer: string | Error, prev: Level | null, why: Route['why'] = 'auto'): Decision {
+export function decide(answer: string | Error, prev: Level | null): Decision {
   if (answer instanceof Error) return { level: prev, why: 'error' }
   const judged = levelOf(answer)
-  return judged === undefined ? { level: prev, why: 'unsure' } : { level: judged, why }
+  return judged === undefined ? { level: prev, why: 'unsure' } : { level: judged, why: 'auto' }
 }

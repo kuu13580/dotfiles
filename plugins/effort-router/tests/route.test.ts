@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { LEVELS, asLevel, asksOf, compact, compose, decide, isAgreement, isRouted, levelOf, noticeOf, optionsOf, picked, plan, skipReason, tail } from '../hooks/route'
+import { LEVELS, asLevel, compact, compose, decide, isRouted, levelOf, noticeOf, optionsOf, skipReason, tail } from '../hooks/route'
 import type { Prev } from '../types'
 
 const ANSWER = [
@@ -14,10 +14,10 @@ const ANSWER = [
   '3. `git commit` して終了',
 ].join('\n')
 
-const prevTurn = (options = optionsOf(ANSWER), answerTail = '…どれにしますか？'): Prev => ({
+const prevTurn = (options = optionsOf(ANSWER)): Prev => ({
   level: 'xhigh',
   request: '設計して',
-  answerTail,
+  answerTail: '…どれにしますか？',
   options,
 })
 
@@ -33,8 +33,6 @@ describe('route', () => {
     expect(decide(new Error('x'), 'high')).toEqual({ level: 'high', why: 'error' })
     expect(decide('nonsense', null)).toEqual({ level: null, why: 'unsure' })
     expect(decide('low', 'xhigh')).toEqual({ level: 'low', why: 'auto' })
-    expect(decide('low', 'xhigh', 'choice')).toEqual({ level: 'low', why: 'choice' })
-    expect(decide('low', 'xhigh', 'reply')).toEqual({ level: 'low', why: 'reply' })
   })
 
   test('the session effort reads as one of ours; max reads as xhigh', () => {
@@ -95,58 +93,11 @@ describe('route', () => {
     expect(optionsOf('1. 残す\n2. 消す\n\n```text\n1. 手順の一行目\n2. 手順の二行目\n```').map(one => one.text)).toEqual(['残す', '消す'])
   })
 
-  test('a reply picks offered options however it is phrased; anything else is not a pick', () => {
-    const options = optionsOf(ANSWER)
-    const keys = (text: string) => picked(text, options)?.map(one => one.key)
-    expect(['2', '３で', '2番でお願いします。', '1と3', '案1で進めて', '②'].map(keys)).toEqual([['2'], ['3'], ['2'], ['1', '3'], ['1'], ['2']])
-    expect(['4', 'OK', '2で、テストも追加して'].map(keys)).toEqual([undefined, undefined, undefined])
-    expect(picked('2', [])).toBe(null)
-    // A range names the options between its ends too
-    expect(['1〜3', '1-2でお願いします', '3〜1', '3-1', '1〜C'].map(keys)).toEqual([['1', '2', '3'], ['1', '2'], undefined, undefined, undefined])
-    expect(picked('A〜C', optionsOf('1行目\nA. 調べる\nB. 直す\nC. 試す'))?.map(one => one.key)).toEqual(['a', 'b', 'c'])
-  })
-
-  test('an answer asks when it offers options or ends with a question', () => {
-    expect(asksOf('…どちらで進めますか', [])).toBe(true)
-    expect(asksOf('…コミットしますか？', [])).toBe(true)
-    expect(asksOf('…修正しました。', [])).toBe(false)
-    expect(asksOf('…どれにしますか？（推奨は1。テストが速いため）', [])).toBe(true)
-    expect(asksOf('…Aで進めますか？推奨はAです。', [])).toBe(true)
-    // A quoted question, its opening cut off or not, or a URL's query asks nothing
-    expect(asksOf('『なぜ失敗しますか？』の原因を特定し、修正しました。', [])).toBe(false)
-    expect(asksOf('…失敗しますか？』の原因を特定し、修正しました。', [])).toBe(false)
-    expect(asksOf('詳細は https://example.com/a?b=1 にまとめました。', [])).toBe(false)
-    expect(asksOf('…修正しました。', optionsOf(ANSWER))).toBe(true)
-  })
-
-  test('agreement is told from a short prompt naming its own work or declining', () => {
-    const agreeing = ['OK', 'ＯＫ', 'はい', 'はい、進めてください', 'それでお願いします。', '続けて', 'よろしくお願いします', 'いいね', 'Go ahead', 'LGTM!']
-    const other = ['いいえ', 'やめて', 'もういい', 'でも', 'それでも', 'リポジトリ全体を監査して', 'OK、コミットして', '2で、テストも追加して', '5', '?']
-    expect(agreeing.filter(text => !isAgreement(text))).toEqual([])
-    expect(other.filter(isAgreement)).toEqual([])
-  })
-
-  test('plan: a pick, a reply to a question, a bare agreement, a request', () => {
-    expect(plan('3', prevTurn())).toMatchObject({ kind: 'judge', why: 'choice' })
-    expect(plan('はい', prevTurn([]))).toEqual({ kind: 'judge', why: 'reply', selected: [] })
-    expect(plan('OK', prevTurn())).toEqual({ kind: 'judge', why: 'reply', selected: [] })
-    expect(plan('続けて', prevTurn([], '…直しました。'))).toEqual({ kind: 'keep' })
-    expect(plan('続けて', null)).toEqual({ kind: 'keep' })
-    expect(plan('リポジトリ全体を監査して', prevTurn([], '…直しました。'))).toEqual({ kind: 'judge', why: 'auto', selected: [] })
-    expect(plan('いや、やめて', prevTurn([]))).toEqual({ kind: 'judge', why: 'auto', selected: [] })
-    expect(plan('2で、テストも追加して', prevTurn())).toEqual({ kind: 'judge', why: 'auto', selected: [] })
-  })
-
-  test('a reply is read as the proposed work; a pick carries the options it names', () => {
-    const reply = compose('ＯＫ', prevTurn([]), { why: 'reply', selected: [] })
-    expect(reply).toContain('[reply] ')
-    expect(reply.split('\n').pop()).toBe('[request] go ahead with what [prev_answer_tail] proposed (the reply was: ＯＫ)')
-    expect(compose('いや、やめて', prevTurn([])).split('\n').pop()).toBe('[request chars=6] いや、やめて')
-    const choice = compose('3', prevTurn(), { why: 'choice', selected: picked('3', optionsOf(ANSWER))! })
-    expect(choice).toContain('[choice] ')
-    expect(choice).not.toContain('[reply] ')
-    expect(choice).toContain('[request chars=1] 3')
-    expect(choice.split('\n').pop()).toBe('[selected] 3: git commit して終了')
+  test('a short reply goes as typed, with the options the previous answer offered', () => {
+    const out = compose('3で', prevTurn())
+    expect(out).toContain('[prev_options] 1: 案2で実装を進める（3ファイル変更） | 2: 設計を見直す | 3: git commit して終了')
+    expect(out.split('\n').pop()).toBe('[request] 3で')
+    expect(compose('ＯＫ', prevTurn([]))).not.toContain('\n[prev_options] ')
   })
 
   test('code blocks and stack traces become markers', () => {
@@ -161,7 +112,6 @@ describe('route', () => {
     const request = `${'あ'.repeat(700)}${'い'.repeat(300)}`
     const out = compose(request, { ...prevTurn(), request: '設計して', answerTail: '…どちらで進めますか？' })
     expect(out).toContain('[prev_request] 設計して\n[prev_answer_tail] …どちらで進めますか？')
-    expect(out).toContain('[request chars=1000]')
     expect(out).toContain(' … ')
     expect(out.split('\n').pop()!.length).toBeLessThan(900)
     expect(compose('hi', null)).not.toContain('\n[prev_request] ')
