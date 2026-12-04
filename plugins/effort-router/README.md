@@ -53,6 +53,7 @@ flowchart TD
 | `/effort-router on` / `off` | 自動判定を有効 / 無効にする。PC 全体の設定 (`$.store`) で、次のセッションにも残る |
 | `/effort-router log` | 段階ごとのターン数と平均所要時間、直近10件の判定を表示する |
 | `/effort-router log clear` | 判定ログを消す |
+| `/effort-router eval` | 想定の effort を書いた事例を判定し、想定と違ったものを出す (下の「判定の確かめ方」) |
 
 - `/effort` で変えると、そのターン (ターンの合間なら次のターン) だけ設定どおりに動き、その次からまた判定する。ターンの合間の指定は `/clear` で取り消される
 - ずっと固定したいときは `/effort-router off` (PC 全体で止まる) か、起動時に `--effort` を付ける。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す
@@ -93,7 +94,15 @@ flowchart TD
 | high | 答えが不確かな作業。不具合の原因調査、設計案の比較、差分のレビュー、あいまいな要件の整理 |
 | xhigh | 難しく見落としの損が大きい作業。全体の監査、全体からの洗い出し、全体の移行、直らない不具合、並行処理・セキュリティ・データ消失 |
 
-max は選ばない。Haiku に送る基準・指示は `hooks/rubric.ts` にまとめてある。変えるときはこのファイルだけを直し、合っているかは `/effort-router log` の判定ログで見直す。
+max は選ばない。Haiku に送る基準・指示は `hooks/rubric.ts` にまとめてある。変えるときはこのファイルだけを直し、下の `/effort-router eval` と `/effort-router log` の判定ログで見直す。
+
+### 判定の確かめ方
+
+`evals/cases.ts` に、事例ごとに想定の effort を書いてある (41件)。`/effort-router eval` で全件を Haiku に判定させ、想定と違ったものを出す。
+
+- Haiku を41回呼び、1分ほどかかる。`claude plugin test` では流さない
+- LLM の判定なので、全件が想定どおりになることは求めない。2026-12 時点で 35〜38/41 件
+- 外れが増えていないかを、判定基準を変える前後で比べる
 
 ## 費用・待ち時間・送るデータ
 
@@ -114,7 +123,7 @@ max は選ばない。Haiku に送る基準・指示は `hooks/rubric.ts` にま
 | `claude -p`・SDK では何もしない | 定期実行や slackbot の effort を変えず、Haiku の呼び出しも足さないため |
 | `CLAUDE_CODE_EFFORT_LEVEL` があれば何もしない | 環境変数で固定した effort を上書きしないため |
 | `--effort` があれば何もしない (`--bg` では効かない) | 元の mod は `--effort xhigh` を判定で上書きしていた (2.1.336 で確認) |
-| `/effort-router eval` と評価セットを削った | 判定基準を調整するときだけ使う機能で、普段の利用には要らないため |
+| 評価セットを今の判定に合わせて直し、`/effort-router eval` は想定と違った事例だけを出す | 判定基準を変える前後で比べやすくするため |
 | 長いターンやツールのエラーで途中から1段上げる処理を削った | 判定基準が合っているか確かめる前に、補正の仕組みを重ねないため |
 | `AskUserQuestion` の回答でターンの途中に判定し直す処理を削った | 同上 |
 | 短い返事を形で見分けて別扱いにする処理を削り、判定基準に「同意・確認・選択は指している作業で判定する」を足した。low の例から「確認」を外した | 同意の言い回しは人によって違い、一覧で見分けると漏れるため。何に同意したかは文脈を読む Haiku に任せる |
@@ -124,7 +133,7 @@ max は選ばない。Haiku に送る基準・指示は `hooks/rubric.ts` にま
 
 ```bash
 claude plugin validate plugins/effort-router
-claude plugin test plugins/effort-router
+claude plugin test plugins/effort-router   # 判定ロジックのテスト (Haiku は呼ばない)
 claude --plugin-dir plugins/effort-router   # 手元の版で試す
 ```
 

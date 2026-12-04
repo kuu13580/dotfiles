@@ -2,6 +2,8 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { CASES } from '../evals/cases'
+
 // What each model request of the running turn answers, in turn.
 const replies: string[] = []
 
@@ -306,6 +308,20 @@ describe('effort-router', () => {
     await turn($, LONG)
     expect(sent).toEqual(['xhigh', 'medium'])
     expect((await run($, 'medium')).text).toContain('unknown "medium"')
+  })
+
+  test('eval judges every case and lists the misses', async ($, on) => {
+    const answers: Array<string | Error> = CASES.map(one => one.expect)
+    const [low, high, any] = [CASES.findIndex(one => one.expect === 'low'), CASES.findIndex(one => one.expect === 'xhigh'), 0]
+    answers[low] = 'xhigh'
+    answers[high] = 'medium'
+    answers[any] = new Error('timed out')
+    world(on, answers)
+    const text = (await run($, 'eval')).text ?? ''
+    expect(text.split('\n')[0]).toBe(`eval: ${CASES.length - 3}/${CASES.length} as expected`)
+    expect(text).toContain(`HIGH ${CASES[low]!.name}: expected low, judged xhigh`)
+    expect(text).toContain(`LOW  ${CASES[high]!.name}: expected xhigh, judged medium`)
+    expect(text).toContain(`ERR  ${CASES[any]!.name}: expected ${CASES[any]!.expect}, judged error`)
   })
 
   test('log shows each turn as prev -> level; log clear empties it', async ($, on) => {

@@ -2,8 +2,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
+import { CASES } from '../evals/cases'
 import type { Level, Option } from '../types'
-import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, asLevel, compose, decide, head, isRouted, noticeOf, optionsOf, skipReason, tail } from './route'
+import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, LEVELS, asLevel, compose, decide, head, isRouted, noticeOf, optionsOf, skipReason, tail } from './route'
 import type { Decision, Why } from './route'
 import { CLASSIFIER } from './rubric'
 
@@ -66,8 +67,8 @@ export const register: Register = (on, options) => {
     skip = await launchSkip($, e.isInteractive)
     await $.command.register({
       name: 'effort-router',
-      description: 'Per-prompt effort routing (a typed /effort runs as set for one turn): on | off | log | log clear',
-      argumentHint: '[on|off|log|log clear]',
+      description: 'Per-prompt effort routing (a typed /effort runs as set for one turn): on | off | log | log clear | eval',
+      argumentHint: '[on|off|log|log clear|eval]',
       immediate: true,
     })
     $.ui.status(off() ?? 'on, waiting for the first prompt')
@@ -85,6 +86,7 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'effort-router' }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
+    if (arg === 'eval') return { text: await evaluate($) }
     if (arg === 'log') return { text: await summarize($) }
     if (arg === 'log clear') {
       await $.store.delete(LOG_KEY)
@@ -97,7 +99,7 @@ export const register: Register = (on, options) => {
       await $.store.set(MODE_KEY, arg)
       $.ui.status(off() ?? 'on, waiting for the next prompt')
     } else if (arg !== '') {
-      return { text: `unknown "${arg}" (on | off | log | log clear)` }
+      return { text: `unknown "${arg}" (on | off | log | log clear | eval)` }
     }
     if (routing()) return { text: 'on (picks low/medium/high/xhigh each prompt; a typed /effort runs as set for that turn)' }
     return { text: isOn ? `on, but this session's effort is ${off()}` : (off() ?? '') }
@@ -275,4 +277,20 @@ async function summarize($: EngineInterface): Promise<string> {
     return `  ${one.prev ?? '-'} -> ${one.level ?? '-'}\t${why}\t${one.steps} steps\t${Math.round(one.durationMs / 1000)}s\t${one.head}`
   })
   return [`${log.length} turns logged`, ...table, 'recent (prev -> level):', ...recent].join('\n')
+}
+
+// Judges each case in evals/cases.ts and lists the ones that miss what the
+// case expects.
+async function evaluate($: EngineInterface): Promise<string> {
+  const misses: string[] = []
+  for (const one of CASES) {
+    const decision = decide(await judge($, compose(one.request, one.prev)), null, null)
+    const judged = decision.why === 'unknown' ? 'unknown' : decision.why === 'auto' ? decision.level : null
+    if (judged === one.expect) continue
+    // unknown runs at the setting's effort, so it is neither higher nor lower
+    const mark =
+      judged === null ? 'ERR ' : judged === 'unknown' || one.expect === 'unknown' ? 'MISS' : LEVELS.indexOf(judged) < LEVELS.indexOf(one.expect) ? 'LOW ' : 'HIGH'
+    misses.push(`  ${mark} ${one.name}: expected ${one.expect}, judged ${judged ?? decision.why}`)
+  }
+  return [`eval: ${CASES.length - misses.length}/${CASES.length} as expected`, ...misses].join('\n')
 }

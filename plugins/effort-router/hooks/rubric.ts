@@ -2,7 +2,7 @@
 import type { Level } from '../types'
 
 // What Haiku reads to pick the effort. Editing this changes how every prompt
-// is judged; check the result with `/effort-router log`.
+// is judged; check the result with `/effort-router eval` and `/effort-router log`.
 
 export const CLASSIFIER =
   'Classify the text by its [rubric]. Answer with exactly one word, one of: low, medium, high, xhigh, unknown. No other words.'
