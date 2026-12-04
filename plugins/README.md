@@ -75,6 +75,11 @@ rebase のコンフリクトを、base 側で該当行を変更した PR と自�
 `/open [code|zed]` でセッションの worktree ルート (git の外なら cwd) をエディタで開く mod。引数なしは前回起動に成功したエディタ (初回は code)。
 → [open-editor/README.md](open-editor/README.md)
 
+### japanese-reply (v1.0.0)
+
+プロンプト送信のたびに `UserPromptSubmit` フックで「回答は日本語で行うこと」を文脈に足し、長い会話の途中で急に英語で回答される状態を防ぐ。設定不要。
+→ [japanese-reply/README.md](japanese-reply/README.md)
+
 ---
 
 新しいプラグインを追加したら、この一覧と `.claude-plugin/marketplace.json` に追記する。
