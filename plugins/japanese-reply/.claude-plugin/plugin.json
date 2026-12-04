@@ -1,0 +1,6 @@
+{
+  "name": "japanese-reply",
+  "description": "UserPromptSubmit hook でプロンプト送信のたびに「回答は日本語で行う」指示を文脈に足し、長い会話で急に英語で回答される状態を防ぐ",
+  "version": "1.0.0",
+  "author": { "name": "kuu13580" }
+}

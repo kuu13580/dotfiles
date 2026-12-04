@@ -77,8 +77,13 @@ rebase のコンフリクトを、base 側で該当行を変更した PR と自�
 
 ### effort-router (v1.0.0)
 
-プロンプトごとにメインスレッドの effort (low / medium / high / xhigh) を Haiku の判定で選ぶ mod。モデルは変えない。`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort` で起動したセッションでは何もしない (`--bg` では `--effort` が効かず、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す)。nextscape/ns-mods の effort-router (MIT) がもと。`/effort-router [on|off|log|log clear]`。
+プロンプトごとにメインスレッドの effort (low / medium / high / xhigh) を Haiku の判定で選ぶ mod。モデルは変えない。`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort` で起動したセッションでは何もしない (`--bg` では `--effort` が効かず、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す)。nextscape/ns-mods の effort-router (MIT) がもと。`/effort-router [on|off|log|log clear|eval]`。
 → [effort-router/README.md](effort-router/README.md)
+
+### japanese-reply (v1.0.0)
+
+プロンプト送信のたびに `UserPromptSubmit` フックで「回答は日本語で行うこと」を文脈に足し、長い会話の途中で急に英語で回答される状態を防ぐ。設定不要。
+→ [japanese-reply/README.md](japanese-reply/README.md)
 
 ---
 

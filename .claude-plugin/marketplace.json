@@ -83,6 +83,11 @@
       "name": "effort-router",
       "source": "./plugins/effort-router",
       "description": "プロンプトごとに effort (low/medium/high/xhigh) を Haiku の判定で選ぶ mod。claude -p・CLAUDE_CODE_EFFORT_LEVEL・--effort (--bg では効かない) で起動したセッションでは何もしない"
+    },
+    {
+      "name": "japanese-reply",
+      "source": "./plugins/japanese-reply",
+      "description": "プロンプト送信のたびに UserPromptSubmit hook で「回答は日本語で行う」指示を文脈に足し、会話の途中で急に英語で回答される状態を防ぐ"
     }
   ]
 }

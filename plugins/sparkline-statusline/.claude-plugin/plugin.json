@@ -2,6 +2,6 @@
   "name": "sparkline-statusline",
   "description": "スパークラインゲージでコンテキスト使用率・レートリミット・prompt cache を表示するステータスライン",
   "version": "1.4.0",
-  "author": { "name": "m-tojo" },
+  "author": { "name": "kuu13580" },
   "types": "./types/index.d.ts"
 }
