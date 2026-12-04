@@ -75,6 +75,11 @@ rebase のコンフリクトを、base 側で該当行を変更した PR と自�
 `/open [code|zed]` でセッションの worktree ルート (git の外なら cwd) をエディタで開く mod。引数なしは前回起動に成功したエディタ (初回は code)。
 → [open-editor/README.md](open-editor/README.md)
 
+### effort-router (v1.0.0)
+
+プロンプトごとにメインスレッドの effort (low / medium / high / xhigh) を Haiku の判定で選び、長いターンは途中で1段上げる mod。モデルは変えない。`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort` で起動したセッションでは何もしない。nextscape/ns-mods の effort-router (MIT) がもと。`/effort-router [on|off|log|log clear]`。
+→ [effort-router/README.md](effort-router/README.md)
+
 ---
 
 新しいプラグインを追加したら、この一覧と `.claude-plugin/marketplace.json` に追記する。

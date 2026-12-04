@@ -1,0 +1,120 @@
+# effort-router
+
+プロンプトごとに、メインスレッドの effort を low / medium / high / xhigh から選ぶ mod。モデルは変えない。
+
+- 判定は Claude Haiku が1回行う (4秒で打ち切り)。軸は作業量ではなく「答えがどれだけ不確かか・見落としの損がどれだけ大きいか」
+- 長いターン (往復10回超) やツールのエラー2回で、途中で1段上げる
+- 依頼ではない入力 (完了通知・サブエージェントの報告・plugin のメッセージなど) は判定せず、前の段階を引き継ぐ
+- 起動時に effort が決まっているセッション (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort`) では何もしない
+
+[nextscape/ns-mods](https://github.com/nextscape/ns-mods) の effort-router 0.12.1 (MIT) をもとにしている。元の mod との違いは [元の mod から変えたこと](#元の-mod-から変えたこと)。
+
+## 何もしないセッション
+
+セッション開始時に次の順で判定し、当てはまれば Haiku も呼ばず effort も書き換えない。
+
+```mermaid
+flowchart TD
+  S[session.start] --> P{"対話ではない<br/>(claude -p・SDK)"}
+  P -- はい --> K[何もしない<br/>起動時の effort のまま]
+  P -- いいえ --> E{CLAUDE_CODE_EFFORT_LEVEL<br/>が設定済み}
+  E -- はい --> K
+  E -- いいえ --> F{"claude の引数に<br/>--effort がある"}
+  F -- はい --> K
+  F -- いいえ --> R[ターンごとに判定する]
+  style P fill:#fde68a,stroke:#b45309,color:#1f2328
+  style E fill:#fde68a,stroke:#b45309,color:#1f2328
+  style F fill:#fde68a,stroke:#b45309,color:#1f2328
+```
+
+黄: 元の mod に足した判定
+
+| 起動のしかた | 結果 | 用途の例 |
+| --- | --- | --- |
+| `claude -p` | 何もしない | 定期実行・slackbot |
+| `claude --bg` | ターンごとに判定する (`--effort` を付けても判定する) | 定期実行・引き継ぎ |
+| `claude --bg --settings '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"xhigh"}}'` | 何もしない | `--bg` の effort を固定したいとき |
+| `CLAUDE_CODE_EFFORT_LEVEL=xhigh claude` | 何もしない | effort を固定したいとき |
+| `claude --effort xhigh` | 何もしない | 同上 |
+| `claude` (Orca のタブを含む) | ターンごとに判定する | 対話 |
+
+- `--effort` は claude プロセス (`CLAUDE_PID`) の引数を読んで判定する (Linux は `/proc`、macOS は `ps`)。macOS での動作は確かめていない。`ps` の場合は、プロンプトの文中に ` --effort ` を含むだけでも指定ありとみなす
+- `--bg` のセッションは daemon が待機させていたプロセスに割り当てられるので、`claude --bg` に付けた `--effort` はプロセスの引数に残らず、起動したシェルの `CLAUDE_CODE_EFFORT_LEVEL` もセッションに届かない。`--settings` の `env` で渡した `CLAUDE_CODE_EFFORT_LEVEL` は届き、その値で動く (2.1.336 で確認)
+- `--bg` の定期実行も判定の対象になり、ターンごとに Haiku の呼び出しと待ち時間が増える。effort を変えたくない定期実行は `-p` で動かすか、上の `--settings` を付ける
+
+## 使い方
+
+入れれば自動で動く。
+
+| コマンド | 動作 |
+| --- | --- |
+| `/effort-router` | 状態 (on / off / このセッションは対象外) を表示する |
+| `/effort-router on` / `off` | 自動判定を有効 / 無効にする。PC 全体の設定 (`$.store`) で、次のセッションにも残る |
+| `/effort-router log` | 段階ごとのターン数と平均所要時間、直近10件の判定を表示する |
+| `/effort-router log clear` | 判定ログを消す |
+
+- `/effort` で変えると、そのターン (ターンの合間なら次のターン) だけ設定どおりに動き、その次からまた判定する
+- ずっと固定したいときは `/effort-router off` (PC 全体で止まる) か、起動時に `--effort` を付ける。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す
+
+## ステータスライン
+
+組み込みの effort 表示 (`◐ medium · /effort`) は mod の値を反映しない。mod の値はステータスラインの `effort-router:` の後ろに出る。
+
+| 表示 | 意味 |
+| --- | --- |
+| `high` | 判定どおり high で動いている |
+| `medium → high (raised after 10 requests)` | 長引いたので途中で1段上げた |
+| `high (task notice, kept)` など `…, kept` | 判定せずに前の段階を引き継いだ |
+| `low (choice 3)` / `high (reply to question)` | 前の回答の選択肢・質問への返事として判定した |
+| `high (set by /effort)` | `/effort` で変えたターン |
+| `left as launched (--effort)` | 起動時の指定を尊重して何もしていない。括弧内は理由 (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`) |
+| `off (/effort applies)` | 無効 |
+| `not routed (claude-opus-4-1)` | 対象外のモデル (Opus / Sonnet / Haiku 5.5 以降、Fable / Mythos 5.1 以降だけが対象) |
+
+## 判定基準
+
+| 段階 | 対象 |
+| --- | --- |
+| low | 見落としの余地がない作業。雑談、確認、翻訳、コミット、手順が決まった機械的な修正 |
+| medium | 方針が決まっている普通の作業。決めた設計の実装、テストの追加、コードの説明、調べもの |
+| high | 答えが不確かな作業。不具合の原因調査、設計案の比較、差分のレビュー、あいまいな要件の整理 |
+| xhigh | 難しく見落としの損が大きい作業。全体の監査、全体からの洗い出し、全体の移行、直らない不具合、並行処理・セキュリティ・データ消失 |
+
+max は選ばない。基準は `hooks/route.ts` の `RUBRIC`。
+
+## 費用・待ち時間・送るデータ
+
+| 項目 | 内容 |
+| --- | --- |
+| 呼ぶとき | 判定するターンごとに Haiku を1回 (利用者のプラン内)。同意だけの短い入力 (「OK」「続けて」) と依頼ではない入力では呼ばない |
+| 待ち時間 | 判定が終わるまでターンが始まらない。実測で1〜1.3秒、4秒で打ち切って前の段階を引き継ぐ |
+| Haiku に送るもの | 判定基準、今回の依頼 (冒頭600字 + 末尾200字、コードは行数の印に置換)、前の依頼の冒頭100字、前の回答の末尾300字、前のターンの往復数などの数値 |
+| 送らないもの | 会話履歴、ファイルの中身、ツールの結果 |
+| 手元に残るもの | `$.store` (PC 全体で共有): on / off と直近200ターンの判定ログ (依頼の冒頭40字を含む) |
+
+---
+
+## 元の mod から変えたこと
+
+| 変更 | 理由 |
+| --- | --- |
+| `claude -p`・SDK では何もしない | 定期実行や slackbot の effort を変えず、Haiku の呼び出しも足さないため |
+| `CLAUDE_CODE_EFFORT_LEVEL` があれば何もしない | 環境変数で固定した effort を上書きしないため |
+| `--effort` があれば何もしない | 元の mod は `--effort xhigh` を判定で上書きしていた (2.1.336 で確認) |
+| `/effort-router eval` と評価セットを削った | 判定基準を調整するときだけ使う機能で、普段の利用には要らないため |
+
+元の mod の詳しい仕組み (選択肢の読み取り、依頼ではない入力の見分け方、`AskUserQuestion` の回答での判定し直し) は元の README を参照。ロジックは `hooks/route.ts` にそのまま残している。
+
+## 開発
+
+```bash
+claude plugin validate plugins/effort-router
+claude plugin test plugins/effort-router
+claude --plugin-dir plugins/effort-router   # 手元の版で試す
+```
+
+`tsconfig.json` と `.claude-plugin/types/` は mod の読み込み時にエンジンが生成するので、コミットしない。
+
+## ライセンス
+
+MIT。元の mod の著作権表示とあわせて [LICENSE](LICENSE) に置いている。

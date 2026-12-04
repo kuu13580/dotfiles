@@ -1,0 +1,523 @@
+// Based on nextscape/ns-mods effort-router 0.12.1 (MIT, Copyright (c) 2026 Nextscape Inc.). See ../LICENSE.
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { Level, TurnSignals } from '../types'
+import {
+  CLASSIFIER,
+  JUDGE_TIMEOUT_MS,
+  asLevel,
+  asksOf,
+  carried,
+  claim,
+  compose,
+  decide,
+  effortArg,
+  fromAsked,
+  head,
+  isRouted,
+  noticeOf,
+  optionsOf,
+  plan,
+  raise,
+  skipReason,
+  tail,
+} from './route'
+import type { Asked, Decision, Notice, Origin, Submitted } from './route'
+
+// Picks the main thread's effort per prompt: low / medium / high / xhigh,
+// judged from the request and the previous turn's signals. A reply that
+// picks an offered option ("2") is judged by that option's text; a short
+// reply to a question is judged against the question; an AskUserQuestion
+// answer is judged mid-turn the same way. A turn that runs long or hits
+// errors goes up one level, so a judgment that was too low corrects itself.
+// A prompt that is not the person's request (a background task's notice, a
+// subagent's report, a plugin's message, a continuation) keeps the level
+// before it, as it was before any mid-turn raise. Only the routed
+// models (isRouted: Opus, Sonnet and Haiku 5.5+, Fable and Mythos 5.1+) are touched;
+// on them Claude Code keeps the prompt cache across effort changes. The model
+// is never changed. A typed /effort runs as set for one turn; to pin a level,
+// turn routing off and use /effort. A session whose effort was fixed at launch
+// (`-p`, CLAUDE_CODE_EFFORT_LEVEL, `--effort`) is left alone whole.
+
+const LOG_KEY = 'log'
+const MODE_KEY = 'mode'
+const LOG_LIMIT = 200
+const RECENT = 3
+// Prompts kept for the turns to come to find their own among (claim).
+const SUBMITTED = 10
+
+const prevTurn = atom({ plugin: 'effort-router', key: 'prev' } as const, null)
+const recentLevels = atom({ plugin: 'effort-router', key: 'recent' } as const, [])
+
+type Turn = Decision & {
+  request: string
+  picked: string | null
+  steps: number
+  tools: number
+  toolErrors: number
+  // `steps` and `toolErrors` when the level was last judged; escalation
+  // counts from here.
+  since: number
+  sinceErrors: number
+  // Levels escalation now adds over the judged level, and in all this turn.
+  bumps: number
+  raised: number
+  applied: Level | null
+  // `applied` before any raise: what a turn that is not judged carries on at.
+  base: Level | null
+  // Set when the prompt is not the person's request: what it is.
+  notice?: Notice
+  // Set by /effort: the session's effort goes as is, unjudged, unraised;
+  // `shown` is the effort the status line last showed for it.
+  manual: boolean
+  shown?: string
+  // The last step text that offered options: a closing line after a tool
+  // call ends the turn's answer without them.
+  offer?: string
+}
+
+const fresh = {
+  steps: 0,
+  tools: 0,
+  toolErrors: 0,
+  since: 0,
+  sinceErrors: 0,
+  bumps: 0,
+  raised: 0,
+  applied: null,
+  base: null,
+  manual: false,
+}
+
+type LogEntry = {
+  at: number
+  head: string
+  chars: number
+  prev: Level | null
+  judged: Level | null
+  level: Level | null
+  why: Decision['why']
+  notice?: Notice
+  picked?: string | null
+  raised?: number
+  steps: number
+  toolErrors: number
+  durationMs: number
+  outputTokens: number | null
+}
+
+// The step's response as is; its text kept on the turn when it offers options.
+async function* answered<C, R extends { answer: string }>(turn: Turn, stream: AsyncGenerator<C, R>): AsyncGenerator<C, R> {
+  const result = yield* stream
+  if (optionsOf(result.answer).length > 0) turn.offer = result.answer
+  return result
+}
+
+export const register: Register = on => {
+  let isOn = true
+  // Why this session's effort is left as launched (skipReason), or null.
+  let skip: string | null = null
+  const routing = () => isOn && skip === null
+  // The status line when not routing, or null.
+  const off = () => (!isOn ? 'off (/effort applies)' : skip !== null ? `left as launched (${skip})` : null)
+  let current: string | undefined
+  // The main thread's model as its last request named it.
+  let mainModel: string | undefined
+  // A /effort typed between turns: the person's next prompt runs as set, and
+  // so does a notice that comes before it.
+  let manualNext = false
+  // Prompts submitted and not yet the start of a turn, with where each came
+  // from.
+  let submitted: ReadonlyArray<Submitted<Origin | undefined>> = []
+  const turns = new Map<string, Turn>()
+
+  on('session.start', async ($, e, next) => {
+    isOn = (await $.store.get(MODE_KEY)) !== 'off'
+    skip = await launchSkip($, e.isInteractive)
+    await $.command.register({
+      name: 'effort-router',
+      description: 'Per-prompt effort routing (a typed /effort runs as set for one turn): on | off | log | log clear',
+      argumentHint: '[on|off|log|log clear]',
+      immediate: true,
+    })
+    show($, off())
+    return next(e)
+  })
+
+  on('command.run', { command: 'effort-router' }, async ($, e) => {
+    const arg = e.args.trim().toLowerCase()
+    if (arg === 'log') return { text: await summarize($) }
+    if (arg === 'log clear') {
+      await $.store.delete(LOG_KEY)
+      return { text: 'log cleared.' }
+    }
+    if (arg === 'on' || arg === 'off') {
+      isOn = arg === 'on'
+      await $.store.set(MODE_KEY, arg)
+      show($, off())
+    } else if (arg !== '') {
+      return { text: `unknown "${arg}" (on | off | log | log clear)` }
+    }
+    if (routing()) {
+      return {
+        text: 'on (picks low/medium/high/xhigh each prompt for Opus/Sonnet/Haiku 5.5+ and Fable/Mythos 5.1+; a typed /effort runs as set for that turn)',
+      }
+    }
+    return { text: isOn ? `on, but this session's effort is ${off()}` : (off() ?? '') }
+  })
+
+  // A typed /effort applies at once and shows at once, without pinning: the
+  // rest of a running turn, or else the next turn, keeps the session's effort
+  // as set; the turn after that is judged again.
+  on('command.run', { command: 'effort' }, async ($, e, next) => {
+    const ran = await next(e)
+    // A model not routed keeps its own effort: nothing to hold back.
+    if (!routing() || (mainModel !== undefined && !isRouted(mainModel))) return ran
+    const turn = current ? turns.get(current) : undefined
+    if (turn) turn.manual = true
+    else manualNext = true
+    const set = effortArg(e.args) ?? (await savedEffort($, mainModel))
+    if (turn && set) turn.shown = set
+    show($, off(), { level: undefined, judged: null, why: 'manual', isSession: false, setTo: set })
+    return ran
+  }).catch(($, e, next) => next(e))
+
+  // /model names the main model at once, so the next prompt is judged (or
+  // not) for the model it will run on, not the one the last request named.
+  on('classic.PostModelSwitch', async ($, e, next) => {
+    mainModel = e.to_model
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Where each prompt came from, for the turn it starts (claim). Noted
+  // before `next`: a prompt submitted while idle starts its turn within it.
+  // Once it has entered, its text is what the hooks beneath made of it, which
+  // is what the turn it waits for starts with; one that was dropped starts none.
+  on('prompt.submit', async ($, e, next) => {
+    const one: Submitted<Origin | undefined> = { text: e.text, origin: e.origin, isEntering: true }
+    submitted = [...submitted, one].slice(-SUBMITTED)
+    try {
+      // Read with care: a throw after `next` would send the prompt again
+      // (the catch below), and an older engine may answer in another shape.
+      const entered = await next(e)
+      if (entered?.drop !== undefined) submitted = submitted.filter(other => other !== one)
+      else if (typeof entered?.text === 'string') one.text = entered.text
+      return entered
+    } finally {
+      one.isEntering = false
+    }
+    // Noting only watches: if it throws, the prompt goes as submitted.
+  }).catch(($, e, next) => next(e))
+
+  on('turn.start', async ($, e, next) => {
+    // A subagent's own turn starts here too, naming its agentId (which older
+    // engines' types leave out): not the main thread's, so not judged.
+    if ((e as { agentId?: string }).agentId !== undefined || e.text === '') return next(e)
+    // This turn's prompt is among those submitted; the ones after it wait
+    // for their own turns.
+    const { origin, rest } = claim(e.text, submitted)
+    submitted = rest
+    if (!routing()) return next(e)
+    // Before the first request names the model, ask the session for it.
+    if (mainModel === undefined) mainModel = await sessionModel($)
+    // Another model is in use: no judgment, and no classifier call, for it.
+    if (mainModel !== undefined && !isRouted(mainModel)) {
+      $.ui.status(`not routed (${mainModel})`)
+      return next(e)
+    }
+
+    const prev = await read($, prevTurn)
+    // A turn not judged carries this on: the last level judged, unraised.
+    const prevLevel = carried(prev)
+    const notice = noticeOf(e.text, origin)
+    if (manualNext) {
+      // A notice runs as set too, and leaves the setting for the person's own
+      // prompt: it is that prompt /effort was typed for.
+      if (notice === null) manualNext = false
+      current = e.turnId
+      turns.set(e.turnId, {
+        level: undefined,
+        judged: null,
+        why: 'manual',
+        ...fresh,
+        manual: true,
+        request: e.text,
+        picked: null,
+        ...(notice === null ? {} : { notice }),
+      })
+      return next(e)
+    }
+    const route = notice === null ? plan(e.text, prev) : null
+    let decision: Decision
+    let picked: string | null = null
+    if (route === null) {
+      decision = { level: prevLevel ?? undefined, judged: null, why: 'notice' }
+    } else if (route.kind === 'keep') {
+      decision = { level: prevLevel ?? undefined, judged: null, why: 'short' }
+    } else {
+      const input = compose(e.text, prev, await read($, recentLevels), route)
+      decision = decide(await judge($, input), prevLevel, route.why)
+      if (route.selected.length > 0) picked = route.selected.map(one => one.key).join(',')
+    }
+    current = e.turnId
+    turns.set(e.turnId, { ...decision, ...fresh, request: e.text, picked, ...(notice === null ? {} : { notice }) })
+    if (decision.level !== undefined) show($, off(), { ...decision, picked, notice, isSession: false })
+    return next(e)
+  })
+
+  on('tool.call', async ($, e, next) => {
+    const turn = e.agentId === undefined && current ? turns.get(current) : undefined
+    const ran = await next(e)
+    if (turn) {
+      turn.tools += 1
+      if (ran.deny === undefined && ran.isError === true) turn.toolErrors += 1
+    }
+    return ran
+    // Counting only watches: if it throws, the call's own answer stands.
+  }).catch(($, e, next) => next(e))
+
+  // An AskUserQuestion answer arrives mid-turn: judge what was picked and
+  // run the rest of the turn at that level, from the next request on.
+  on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    const ran = await next(e)
+    const turn = routing() && e.agentId === undefined && current ? turns.get(current) : undefined
+    // A turn the person set with /effort stays as set.
+    if (turn === undefined || turn.manual || ran.deny !== undefined || ran.isError === true) return ran
+    const asked = fromAsked(ran.result as Asked)
+    if (asked === null) return ran
+
+    const from = turn.applied ?? turn.level ?? null
+    const context: TurnSignals = {
+      level: from,
+      steps: turn.steps,
+      tools: turn.tools,
+      toolErrors: turn.toolErrors,
+      durationMs: 0,
+      request: head(turn.request),
+      answerTail: tail(asked.questions),
+    }
+    const input = compose(asked.request, context, await read($, recentLevels), asked)
+    const decision = decide(await judge($, input), from, asked.why)
+    if (decision.why !== 'choice' && decision.why !== 'reply') return ran
+    turn.level = decision.level
+    turn.judged = decision.judged
+    turn.why = 'asked'
+    turn.picked = asked.picked
+    // Judged from the person's answer now, not kept as a notice.
+    delete turn.notice
+    // Escalation counts afresh from this judgment.
+    turn.since = turn.steps
+    turn.sinceErrors = turn.toolErrors
+    turn.bumps = 0
+    show($, off(), { ...decision, why: 'asked', picked: asked.picked, from, isSession: false })
+    return ran
+    // Re-judging only watches: if it throws, the answer still reaches the model.
+  }).catch(($, e, next) => next(e))
+
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId === undefined) mainModel = e.model
+    const turn = e.agentId === undefined ? turns.get(e.turnId) : undefined
+    if (turn === undefined) return yield* next(e)
+    turn.steps += 1
+    // Set by /effort: the session's effort goes as is; the status line shows
+    // it once it is known, as the request carries it.
+    if (turn.manual) {
+      turn.applied = asLevel(e.effort)
+      turn.base = turn.applied
+      const set = e.effort === undefined ? undefined : String(e.effort)
+      if (set !== undefined && set !== turn.shown) {
+        turn.shown = set
+        show($, off(), { level: undefined, judged: null, why: 'manual', isSession: false, setTo: set })
+      }
+      return yield* answered(turn, next(e))
+    }
+    // A model without effort leaves `effort` absent; it stays absent. A model
+    // not routed (isRouted) keeps its own effort.
+    const base = e.effort === undefined || !isRouted(e.model) ? null : (turn.level ?? asLevel(e.effort))
+    if (base === null) {
+      turn.applied = asLevel(e.effort)
+      turn.base = turn.applied
+      return yield* answered(turn, next(e))
+    }
+    turn.base = base
+    const { level, bumps, added, raisedBy } = raise(base, turn.steps - turn.since, turn.toolErrors - turn.sinceErrors, turn.bumps)
+    if (added > 0) {
+      turn.raised += added
+      show($, off(), { ...turn, level, from: turn.applied ?? base, isSession: false, raisedBy })
+    }
+    turn.bumps = bumps
+    turn.applied = level
+    // No judgment and nothing raised: the session's own effort goes as is.
+    if (turn.level === undefined && level === base) {
+      if (turn.steps === 1) show($, off(), { ...turn, level, isSession: true })
+      return yield* answered(turn, next(e))
+    }
+    return yield* answered(turn, next({ ...e, effort: level }))
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const turn = e.agentId === undefined ? turns.get(e.turnId) : undefined
+    if (turn) {
+      turns.delete(e.turnId)
+      if (current === e.turnId) current = undefined
+      const prev = await read($, prevTurn)
+      const final = optionsOf(e.answer)
+      const options = final.length > 0 || turn.offer === undefined ? final : optionsOf(turn.offer)
+      const signals: TurnSignals = {
+        level: turn.applied,
+        base: turn.base,
+        steps: turn.steps,
+        tools: turn.tools,
+        toolErrors: turn.toolErrors,
+        durationMs: e.durationMs,
+        request: head(turn.request),
+        answerTail: tail(e.answer),
+        options,
+        asks: asksOf(e.answer, options),
+      }
+      // A turn stopped before its first request ran at no level and answered
+      // nothing: the turn before it stays the one to carry on from.
+      if (turn.steps > 0) {
+        await update($, prevTurn, () => signals)
+        await update($, recentLevels, list => [...list, turn.applied].slice(-RECENT))
+      }
+      const entry: LogEntry = {
+        at: await $.clock.now(),
+        head: head(turn.request, 40),
+        chars: turn.request.length,
+        prev: prev?.level ?? null,
+        judged: turn.judged,
+        level: turn.applied,
+        why: turn.why,
+        ...(turn.notice === undefined ? {} : { notice: turn.notice }),
+        picked: turn.picked,
+        raised: turn.raised,
+        steps: turn.steps,
+        toolErrors: turn.toolErrors,
+        durationMs: e.durationMs,
+        outputTokens: e.usage?.output_tokens ?? null,
+      }
+      const log = ((await $.store.get(LOG_KEY)) as LogEntry[] | undefined) ?? []
+      await $.store.set(LOG_KEY, [...log, entry].slice(-LOG_LIMIT))
+    }
+    return next(e)
+  })
+}
+
+// The classifier's answer, or an Error saying why there is none (the call
+// failed, ran past JUDGE_TIMEOUT_MS, or was refused).
+async function judge($: EngineInterface, input: string): Promise<string | Error> {
+  try {
+    const reply = await $.model.complete({
+      model: 'haiku',
+      system: CLASSIFIER,
+      prompt: input,
+      maxTokens: 8,
+      timeoutMs: JUDGE_TIMEOUT_MS,
+    })
+    return reply.isAnswered ? reply.text : new Error(reply.reason === 'aborted' ? `timed out after ${JUDGE_TIMEOUT_MS}ms` : reply.reason)
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error))
+  }
+}
+
+// Prints the claude process's arguments: one per line from /proc, joined by
+// spaces from ps.
+const LAUNCH_SCRIPT =
+  'pid=${1:-$PPID}; if [ -r /proc/$pid/cmdline ]; then tr "\\0" "\\n" < /proc/$pid/cmdline; else ps -o args= -p $pid; fi'
+
+// Why this session is left as launched (skipReason): a headless run, the
+// effort set in the environment, or `--effort` on the claude process's
+// command line.
+async function launchSkip($: EngineInterface, isInteractive: boolean): Promise<string | null> {
+  const envEffort = await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined)
+  if (!isInteractive || envEffort) return skipReason({ isInteractive, envEffort })
+  try {
+    const pid = (await $.process.hookEnv())['CLAUDE_PID']
+    const ran = await $.process.run(['sh', '-c', LAUNCH_SCRIPT, 'sh', pid ?? ''], { timeoutMs: 3_000 })
+    return skipReason({ isInteractive, cmdline: ran.stdout })
+  } catch {
+    return null
+  }
+}
+
+// The main loop's model id, or undefined when the session does not name it
+// as an id (an alias such as "opus" is left to the first request to settle).
+// A provider's id carries the model's inside it ("us.anthropic.claude-…").
+async function sessionModel($: EngineInterface): Promise<string | undefined> {
+  try {
+    const model = await $.session.model()
+    return /(?:^|[^a-z])claude-/.test(model) ? model : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// The effort /effort saved for the model, as the settings hold it, or null
+// when they do not name one (a change for this session only).
+async function savedEffort($: EngineInterface, model: string | undefined): Promise<string | null> {
+  if (model === undefined) return null
+  try {
+    const settings = await $.settings.read({})
+    const perModel = settings['modelSettings'] as Record<string, { effortLevel?: unknown }> | undefined
+    const set = perModel?.[model]?.effortLevel
+    return typeof set === 'string' ? set : null
+  } catch {
+    return null
+  }
+}
+
+type View = Pick<Decision, 'level' | 'judged' | 'why'> & {
+  picked?: string | null
+  // Set when the prompt is not the person's request: what it is.
+  notice?: Notice | null
+  isSession: boolean
+  from?: Level | null
+  // Set when the turn was raised: what ran long ("10 requests").
+  raisedBy?: string
+  // Set by /effort: the effort it set, null until the next request shows it.
+  setTo?: string | null
+}
+
+// The status line, after the engine's "effort-router:" prefix.
+function show($: EngineInterface, off: string | null, view?: View) {
+  if (off !== null) return $.ui.status(off)
+  if (view === undefined) return $.ui.status('on, waiting for the first prompt')
+  if (view.why === 'manual') return $.ui.status(`${view.setTo ?? 'changed'} (set by /effort)`)
+  const notes: string[] = []
+  if (view.raisedBy !== undefined) notes.push(`raised after ${view.raisedBy}`)
+  else {
+    if (view.isSession) notes.push('session effort')
+    if (view.why === 'choice') notes.push(`choice ${view.picked ?? ''}`.trim())
+    if (view.why === 'reply') notes.push('reply to question')
+    if (view.why === 'asked') notes.push(`asked: ${view.picked ?? ''}`.trim())
+    if (view.why === 'short') notes.push('short prompt, kept')
+    if (view.why === 'notice') notes.push(`${view.notice ?? 'task notice'}, kept`)
+    if (view.why === 'unsure' || view.why === 'error') notes.push(`${view.why}, kept`)
+  }
+  const from = view.from && view.from !== view.level ? `${view.from} → ` : ''
+  $.ui.status(`${from}${view.level ?? 'n/a'}${notes.length ? ` (${notes.join(', ')})` : ''}`)
+}
+
+async function summarize($: EngineInterface): Promise<string> {
+  const log = ((await $.store.get(LOG_KEY)) as LogEntry[] | undefined) ?? []
+  if (log.length === 0) return 'no turns logged yet.'
+
+  const rows = new Map<string, { n: number; ms: number }>()
+  for (const one of log) {
+    const key = one.level ?? `default (${one.why})`
+    const row = rows.get(key) ?? { n: 0, ms: 0 }
+    rows.set(key, { n: row.n + 1, ms: row.ms + one.durationMs })
+  }
+  const table = [...rows].map(
+    ([key, row]) => `  ${key}: ${row.n} turns, avg ${Math.round(row.ms / row.n / 1000)}s`,
+  )
+  const recent = log.slice(-10).map(one => {
+    const judged = one.judged && one.judged !== one.level ? ` (judged ${one.judged})` : ''
+    const what = one.notice ? `${one.why} ${one.notice}` : one.picked ? `${one.why} ${one.picked}` : one.why
+    const why = `${what}${one.raised ? ` raised ${one.raised}` : ''}`
+    return `  ${one.prev ?? '-'} -> ${one.level ?? '-'}${judged}\t${why}\t${one.steps} steps\t${Math.round(one.durationMs / 1000)}s\t${one.head}`
+  })
+  return [`${log.length} turns logged`, ...table, 'recent (prev -> level):', ...recent].join('\n')
+}
