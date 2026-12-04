@@ -6,9 +6,9 @@ import type { On } from 'claude-code'
 const replies: string[] = []
 
 // The engine beneath the plugin: the classifier answers from `answers` in turn
-// (an Error is a call that timed out), each model request records the effort
+// (an Error is a call that timed out, a function runs while it judges), each model request records the effort
 // it was sent with and answers from `replies`, and the rest simply completes.
-function world(on: On, answers: Array<string | Error>) {
+function world(on: On, answers: Array<string | Error | (() => Promise<string>)>) {
   mock.store(on)
   mock.clock(on)
   const seen = {
@@ -20,7 +20,8 @@ function world(on: On, answers: Array<string | Error>) {
   on('model.complete', async ($, e) => {
     seen.inputs.push(e.prompt)
     seen.timeouts.push(e.timeoutMs)
-    const answer = answers.shift()
+    const next = answers.shift()
+    const answer = typeof next === 'function' ? await next() : next
     const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
     if (answer instanceof Error) return { value: { isAnswered: false, reason: 'aborted', usage } } as never
     return { value: { isAnswered: true, text: answer ?? '', usage } } as never
@@ -157,6 +158,29 @@ describe('effort-router', () => {
     expect(seen.inputs[1]).toContain('[selected] 3: コミットして終了')
     expect(seen.sent).toEqual(['xhigh', 'medium'])
     expect(seen.status.at(-1)).toBe('medium (choice 3)')
+  })
+
+  test('off forgets the turn before it: a pick after on is a plain prompt', async ($, on) => {
+    const seen = world(on, ['xhigh', 'medium'])
+    await turn($, LONG, { answer: '設計しました。\n1. コミットして終了\n2. 全体を再設計する' })
+    await run($, 'off')
+    await run($, 'on')
+    await turn($, '2で')
+    expect(seen.inputs[1]).not.toContain('[selected]')
+    expect(seen.status.at(-1)).toBe('medium')
+  })
+
+  test('/effort typed while the judgment runs holds for this turn', async ($, on) => {
+    const seen = world(on, [
+      async () => {
+        await effort($, 'high')
+        return 'low'
+      },
+      'medium',
+    ])
+    await turn($, LONG, { effort: 'high' })
+    await turn($, LONG)
+    expect(seen.sent).toEqual(['high', 'medium'])
   })
 
   test('options offered before a tool call count when a closing line ends the turn; the final ones win', async ($, on) => {

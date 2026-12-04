@@ -95,6 +95,8 @@ export const register: Register = on => {
     }
     if (arg === 'on' || arg === 'off') {
       isOn = arg === 'on'
+      // Turns run while off are not recorded, so the one before them is stale.
+      if (!isOn) await update($, prevTurn, () => null)
       await $.store.set(MODE_KEY, arg)
       $.ui.status(off() ?? 'on, waiting for the next prompt')
     } else if (arg !== '') {
@@ -148,6 +150,11 @@ export const register: Register = on => {
         decision = decide(await judge($, compose(e.text, prev, route)), prevLevel, route.why)
         if (route.selected.length > 0) picked = route.selected.map(one => one.key).join(',')
       }
+    }
+    // A /effort typed while the judgment ran holds for this turn.
+    if (manualNext && notice === null) {
+      manualNext = false
+      decision = { level: null, why: 'manual' }
     }
     current = e.turnId
     turns.set(e.turnId, { ...decision, request: e.text, notice, picked, prev: prevLevel, steps: 0, applied: null })
