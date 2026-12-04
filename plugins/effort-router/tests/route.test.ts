@@ -101,12 +101,21 @@ describe('route', () => {
     expect(['2', '３で', '2番でお願いします。', '1と3', '案1で進めて', '②'].map(keys)).toEqual([['2'], ['3'], ['2'], ['1', '3'], ['1'], ['2']])
     expect(['4', 'OK', '2で、テストも追加して'].map(keys)).toEqual([undefined, undefined, undefined])
     expect(picked('2', [])).toBe(null)
+    // A range names the options between its ends too
+    expect(['1〜3', '1-2でお願いします', '3〜1', '3-1', '1〜C'].map(keys)).toEqual([['1', '2', '3'], ['1', '2'], undefined, undefined, undefined])
+    expect(picked('A〜C', optionsOf('1行目\nA. 調べる\nB. 直す\nC. 試す'))?.map(one => one.key)).toEqual(['a', 'b', 'c'])
   })
 
   test('an answer asks when it offers options or ends with a question', () => {
     expect(asksOf('…どちらで進めますか', [])).toBe(true)
     expect(asksOf('…コミットしますか？', [])).toBe(true)
     expect(asksOf('…修正しました。', [])).toBe(false)
+    expect(asksOf('…どれにしますか？（推奨は1。テストが速いため）', [])).toBe(true)
+    expect(asksOf('…Aで進めますか？推奨はAです。', [])).toBe(true)
+    // A quoted question, its opening cut off or not, or a URL's query asks nothing
+    expect(asksOf('『なぜ失敗しますか？』の原因を特定し、修正しました。', [])).toBe(false)
+    expect(asksOf('…失敗しますか？』の原因を特定し、修正しました。', [])).toBe(false)
+    expect(asksOf('詳細は https://example.com/a?b=1 にまとめました。', [])).toBe(false)
     expect(asksOf('…修正しました。', optionsOf(ANSWER))).toBe(true)
   })
 
@@ -162,15 +171,17 @@ describe('route', () => {
   test('a session fixed at launch is left alone: -p, the environment, --effort', () => {
     expect(skipReason({ isInteractive: false })).toBe('claude -p')
     expect(skipReason({ isInteractive: true, envEffort: 'high' })).toBe('CLAUDE_CODE_EFFORT_LEVEL')
-    // /proc gives one argument per line; ps (macOS) joins by spaces and ends with a newline
-    for (const cmdline of ['claude\n--effort\nxhigh\n', 'claude --effort=xhigh\n', 'claude --effort xhigh\n']) {
+    // /proc ends each argument with \x1f; ps (macOS) joins by spaces, a prompt's lines and all
+    for (const cmdline of ['claude\x1f--effort\x1fxhigh\x1f', 'claude --effort=xhigh\n', 'claude --effort xhigh 一行目\n二行目\n']) {
       expect(skipReason({ isInteractive: true, cmdline })).toBe('--effort')
     }
   })
 
   test('other sessions are routed: a --bg spare, a flag that only starts with --effort, an unread command line', () => {
-    expect(skipReason({ isInteractive: true, cmdline: 'claude\nbg-spare\n--bg-spare\n/tmp/x.claim.sock\n' })).toBeNull()
-    expect(skipReason({ isInteractive: true, cmdline: 'claude\n--effort-router\n' })).toBeNull()
+    expect(skipReason({ isInteractive: true, cmdline: 'claude\x1fbg-spare\x1f--bg-spare\x1f/tmp/x.claim.sock\x1f' })).toBeNull()
+    expect(skipReason({ isInteractive: true, cmdline: 'claude\x1f--effort-router\x1f' })).toBeNull()
+    // A prompt's own line reading --effort is not the flag
+    expect(skipReason({ isInteractive: true, cmdline: 'claude\x1f次の行を説明して\n--effort\x1f' })).toBeNull()
     expect(skipReason({ isInteractive: true })).toBeNull()
   })
 })

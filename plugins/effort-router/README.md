@@ -5,7 +5,7 @@
 - 判定は Claude Haiku が1回行う (4秒で打ち切り)。軸は作業量ではなく「答えがどれだけ不確かか・見落としの損がどれだけ大きいか」
 - 前の回答の番号付き (A・B も可) の一覧から選んだ返事 (「2で」) は、選んだ項目の中身で判定する。一覧か質問 (「？」「〜ますか」など) で終わった回答への短い同意 (「OK」) は、その回答が提案した作業として判定する
 - それ以外の回答への短い同意と、依頼ではない入力 (完了通知・サブエージェントの報告・plugin のメッセージ) は判定せず、前の段階を引き継ぐ。一覧にない番号 (「5」) は普通の依頼として判定する
-- 起動時に effort が決まっているセッション (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort`) では何もしない
+- 起動時に effort が決まっているセッション (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort`) では何もしない。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す (下の表)
 
 [nextscape/ns-mods](https://github.com/nextscape/ns-mods) の effort-router 0.12.1 (MIT) をもとにしている。元の mod との違いは [元の mod から変えたこと](#元の-mod-から変えたこと)。
 
@@ -53,7 +53,7 @@ flowchart TD
 | `/effort-router log` | 段階ごとのターン数と平均所要時間、直近10件の判定を表示する |
 | `/effort-router log clear` | 判定ログを消す |
 
-- `/effort` で変えると、そのターン (ターンの合間なら次のターン) だけ設定どおりに動き、その次からまた判定する
+- `/effort` で変えると、そのターン (ターンの合間なら次のターン) だけ設定どおりに動き、その次からまた判定する。ターンの合間の指定は `/clear` で取り消される
 - ずっと固定したいときは `/effort-router off` (PC 全体で止まる) か、起動時に `--effort` を付ける。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す
 
 ## ステータスライン

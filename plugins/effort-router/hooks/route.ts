@@ -54,16 +54,25 @@ export function isRouted(model: string): boolean {
   return major > fromMajor || (major === fromMajor && Number(found[3] ?? 0) >= fromMinor)
 }
 
+// What ends each argument the launch check reads from /proc, so a prompt's
+// own lines stay in one argument.
+const ARG_END = '\x1f'
+
+// Prints the claude process's arguments: each ended by ARG_END (\037) from
+// /proc, joined by spaces from ps.
+export const LAUNCH_SCRIPT =
+  'pid=${1:-$PPID}; if [ -r /proc/$pid/cmdline ]; then tr "\\0" "\\037" < /proc/$pid/cmdline; else ps -o args= -p $pid; fi'
+
 // Why the session's effort is left as launched, or null to route it.
-// `cmdline`: the claude process's arguments, one per line (/proc), or joined
-// by spaces (ps), where a prompt mentioning "--effort" reads as the flag too.
-// A `--bg` session's process does not carry its launch's arguments, so it is
-// routed even when launched with `--effort`.
+// `cmdline`: the claude process's arguments, each ended by \x1f (/proc), or
+// joined by spaces (ps), where a prompt mentioning "--effort" reads as the
+// flag too. A `--bg` session's process does not carry its launch's arguments,
+// so it is routed even when launched with `--effort`.
 export function skipReason(launch: { isInteractive: boolean; envEffort?: string; cmdline?: string }): string | null {
   if (!launch.isInteractive) return 'claude -p'
   if (launch.envEffort) return 'CLAUDE_CODE_EFFORT_LEVEL'
   const text = (launch.cmdline ?? '').trim()
-  const args = text.includes('\n') ? text.split('\n') : text.split(/\s+/)
+  const args = text.includes(ARG_END) ? text.split(ARG_END) : text.split(/\s+/)
   if (args.some(arg => arg === '--effort' || arg.startsWith('--effort='))) return '--effort'
   return null
 }
@@ -131,10 +140,15 @@ export function optionsOf(answer: string): Option[] {
   return last
 }
 
-// Whether the answer ends by offering choices or asking something.
+// The last question in the text, and what follows it.
+// Quoted text (its opening cut off by the tail too) and URLs ask nothing.
+const NOT_ASKING = /[「『][^」』]*[」』]|^[^「『」』]*[」』]|https?:\/\/\S+/g
+
+// Whether the answer ends by offering choices or asking something. A
+// recommendation may follow the question ("…しますか？推奨は1です。").
 export function asksOf(answer: string, options: readonly Option[]): boolean {
   if (options.length > 0) return true
-  const end = tail(answer, ASK_TAIL_CHARS)
+  const end = tail(answer, ASK_TAIL_CHARS).replace(NOT_ASKING, '')
   return /[?？]/.test(end) || /(ますか|でしょうか|しましょうか|いかがですか|ませんか)/.test(end)
 }
 
@@ -142,11 +156,32 @@ const KEY = /\b(\d{1,2}|[A-Za-z])\b/g
 const FILLER =
   /選択肢|オプション|option|and|please|お願い|おねがい|いたします|致します|します|ください|下さい|進めて|すすめて|して|やって|実行|でいい|いい|です|案|番|目|で|を|に|は|と|も|の|よ|ね|[\s、,。.．!！&+・/／~〜]/gi
 
-// The offered options a reply picks ("2", "2で", "1と3でお願いします"), or
-// null when it is anything else or names a key that was not offered.
+const RANGE = /(\d{1,2}|[A-Za-z])\s*[〜~～-]\s*(\d{1,2}|[A-Za-z])/g
+
+// "1〜3" as "1 2 3" and "A〜C" as "a b c", or null for a range that mixes
+// numbers and letters, runs backwards or past the options a list can hold.
+function spread(line: string): string | null {
+  let isRead = true
+  const spreadLine = line.replace(RANGE, (all, from: string, to: string) => {
+    const isNumber = /\d/.test(from)
+    const order = (key: string) => (isNumber ? Number(key) : key.toLowerCase().charCodeAt(0))
+    const [first, last] = [order(from), order(to)]
+    if (isNumber !== /\d/.test(to) || first >= last || last - first >= MAX_OPTIONS) {
+      isRead = false
+      return all
+    }
+    return Array.from({ length: last - first + 1 }, (_, i) => (isNumber ? String(first + i) : String.fromCharCode(first + i))).join(' ')
+  })
+  return isRead ? spreadLine : null
+}
+
+// The offered options a reply picks ("2", "2で", "1と3でお願いします",
+// "1〜3"), or null when it is anything else or names a key that was not
+// offered.
 export function picked(text: string, options: readonly Option[]): Option[] | null {
   if (options.length === 0) return null
-  const line = normalize(text).trim()
+  const line = spread(normalize(text).trim())
+  if (line === null) return null
   const keys = [...line.matchAll(KEY)].map(found => found[1]!.toLowerCase())
   if (keys.length === 0) return null
   if (line.replace(KEY, '').replace(FILLER, '') !== '') return null

@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Level, Option } from '../types'
-import { JUDGE_TIMEOUT_MS, asLevel, compose, decide, head, isRouted, noticeOf, optionsOf, plan, skipReason, tail } from './route'
+import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, asLevel, compose, decide, head, isRouted, noticeOf, optionsOf, plan, skipReason, tail } from './route'
 import type { Decision, Why } from './route'
 import { CLASSIFIER } from './rubric'
 
@@ -74,6 +74,15 @@ export const register: Register = on => {
       immediate: true,
     })
     $.ui.status(off() ?? 'on, waiting for the first prompt')
+    return next(e)
+  })
+
+  // /clear and resume start another conversation in this process, with no session.start.
+  on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      manualNext = false
+      await update($, prevTurn, () => null)
+    }
     return next(e)
   })
 
@@ -151,12 +160,12 @@ export const register: Register = on => {
     const turn = e.agentId === undefined ? turns.get(e.turnId) : undefined
     if (turn === undefined) return yield* next(e)
     turn.steps += 1
-    // Set by /effort, nothing judged or carried, a model without effort, or
-    // one not routed: the session's effort goes as is.
-    if (turn.why === 'manual' || turn.level === null || e.effort === undefined || !isRouted(e.model)) {
+    // Turned off mid-turn, set by /effort, nothing judged or carried, a model
+    // without effort, or one not routed: the session's effort goes as is.
+    if (!routing() || turn.why === 'manual' || turn.level === null || e.effort === undefined || !isRouted(e.model)) {
       const shown = turn.applied
       turn.applied = asLevel(e.effort)
-      if (turn.applied !== null && turn.applied !== shown) {
+      if (routing() && turn.applied !== null && turn.applied !== shown) {
         $.ui.status(`${turn.applied} (${turn.why === 'manual' ? 'set by /effort' : 'session effort'})`)
       }
       return yield* answered(turn, next(e))
@@ -188,11 +197,21 @@ export const register: Register = on => {
         durationMs: e.durationMs,
         outputTokens: e.usage?.output_tokens ?? null,
       }
-      const log = ((await $.store.get(LOG_KEY)) as LogEntry[] | undefined) ?? []
-      await $.store.set(LOG_KEY, [...log, entry].slice(-LOG_LIMIT))
+      await append($, entry)
     }
     return next(e)
   })
+}
+
+// Sessions share the log: a write made since this one read it sends it back
+// to read again, and past the tries the entry is dropped (it is only a log).
+async function append($: EngineInterface, entry: LogEntry): Promise<void> {
+  for (let tries = 0; tries < 3; tries++) {
+    const held = await $.store.get(LOG_KEY, { isVersioned: true })
+    const log = (held.value as LogEntry[] | undefined) ?? []
+    const { isSet } = await $.store.set(LOG_KEY, [...log, entry].slice(-LOG_LIMIT), { ifVersion: held.version })
+    if (isSet) return
+  }
 }
 
 // The step's response as is; the options it offers kept on the turn.
@@ -221,11 +240,6 @@ async function judge($: EngineInterface, input: string): Promise<string | Error>
     return error instanceof Error ? error : new Error(String(error))
   }
 }
-
-// Prints the claude process's arguments: one per line from /proc, joined by
-// spaces from ps.
-const LAUNCH_SCRIPT =
-  'pid=${1:-$PPID}; if [ -r /proc/$pid/cmdline ]; then tr "\\0" "\\n" < /proc/$pid/cmdline; else ps -o args= -p $pid; fi'
 
 // Why this session is left as launched (skipReason). When the command line
 // cannot be read, the session is routed.

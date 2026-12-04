@@ -32,6 +32,7 @@ function world(on: On, answers: Array<string | Error>) {
   })
   on('turn.complete', async ($, e) => ({ text: e.answer }))
   on('session.start', async ($, e) => ({ cwd: e.cwd }))
+  on('session.end', async ($, e) => ({ sessionId: e.sessionId }))
   on('command.register', async () => ({ value: undefined }) as never)
   on('command.run', { command: 'effort' }, async () => ({ text: '' }))
   on('classic.PostModelSwitch', async () => ({}) as never)
@@ -245,6 +246,30 @@ describe('effort-router', () => {
     expect(seen.status).toEqual(['medium', 'set by /effort', 'xhigh (set by /effort)'])
   })
 
+  test('off mid-turn runs the rest of the turn at the session effort', async ($, on) => {
+    const { sent } = world(on, ['medium'])
+    await turn($, LONG, {
+      steps: 3,
+      between: async index => {
+        if (index === 0) await run($, 'off')
+      },
+    })
+    expect(sent).toEqual(['medium', 'xhigh', 'xhigh'])
+    expect((await run($, 'log')).text).toContain('- -> xhigh\tauto\t3 steps')
+  })
+
+  for (const reason of ['clear', 'resume'] as const) {
+    test(`${reason} forgets the previous turn and a pending /effort`, async ($, on) => {
+      const seen = world(on, ['high'])
+      await turn($, LONG, { answer: '原因を調べて直しますか？' })
+      await effort($, 'medium')
+      await $.session.end({ reason, sessionId: 's1', resume: { id: 's1' } })
+      await turn($, 'OK')
+      expect(seen.inputs.length).toBe(1)
+      expect(seen.status.at(-1)).toBe('xhigh (session effort)')
+    })
+  }
+
   test('a first prompt on a model not routed asks nothing when the session names it', async ($, on) => {
     const seen = world(on, ['high'])
     on('session.model', async () => ({ value: 'claude-opus-4-1' }))
@@ -314,7 +339,7 @@ describe('effort-router', () => {
 
   test('--effort on the command line leaves the session as launched', async ($, on) => {
     const seen = world(on, ['low'])
-    launch(on, 'claude\n--model\nopus\n--effort\nxhigh\n')
+    launch(on, 'claude\x1f--model\x1fopus\x1f--effort\x1fxhigh\x1f')
     await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
     await turn($, LONG)
     expect(seen.inputs).toEqual([])
@@ -324,7 +349,7 @@ describe('effort-router', () => {
 
   test('an interactive or --bg session without --effort is routed', async ($, on) => {
     const seen = world(on, ['low'])
-    const ran = launch(on, 'claude\nbg-spare\n--bg-spare\n/tmp/x.claim.sock\n')
+    const ran = launch(on, 'claude\x1fbg-spare\x1f--bg-spare\x1f/tmp/x.claim.sock\x1f')
     await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
     await turn($, LONG)
     expect(seen.sent).toEqual(['low'])
