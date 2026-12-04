@@ -2,5 +2,5 @@
   "name": "check-review-validity",
   "description": "check-review-validity は review-kit プラグインに移設した。このプラグインは review-kit の check-review-validity に引き継ぐか、review-kit の導入を案内するだけ。",
   "version": "2.0.0",
-  "author": { "name": "m-tojo" }
+  "author": { "name": "kuu13580" }
 }

@@ -2,6 +2,6 @@
   "name": "md-view",
   "description": "端末の返答中の mermaid を leaf の ASCII 図で表示し、/md で Markdown ファイルを pane に表示する mod",
   "version": "0.3.0",
-  "author": { "name": "m-tojo" },
+  "author": { "name": "kuu13580" },
   "types": "./types/index.d.ts"
 }

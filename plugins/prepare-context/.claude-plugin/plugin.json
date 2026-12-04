@@ -2,5 +2,5 @@
   "name": "prepare-context",
   "description": "セッションやcompactを跨いで設計判断が失われないよう、確認した事実と決定を ~/.claude/contexts/<repo>/<key>/CONTEXT.md に残し、SessionStart で自動的に読み戻す。記録は本体が区切りで書き、未反映なら Stop で画面に知らせ、compact 直前は会話を引き継いだ分身に書かせる。",
   "version": "0.6.0",
-  "author": { "name": "m-tojo" }
+  "author": { "name": "kuu13580" }
 }

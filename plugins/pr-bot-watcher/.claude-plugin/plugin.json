@@ -2,5 +2,5 @@
   "name": "pr-bot-watcher",
   "description": "GitHub PRのbotレビューコメントを3分間隔で監視し、検出時点でcronを自己削除して review-kit の review-response に対応を引き渡す",
   "version": "0.3.0",
-  "author": { "name": "m-tojo" }
+  "author": { "name": "kuu13580" }
 }
