@@ -1,0 +1,17 @@
+{
+  "name": "effort-router",
+  "description": "プロンプトごとに effort (low/medium/high/xhigh) を Haiku の判定で選ぶ mod。claude -p・CLAUDE_CODE_EFFORT_LEVEL・--effort (--bg では効かない) で起動したセッションでは何もしない",
+  "version": "1.0.0",
+  "author": { "name": "kuu13580" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "unknownEffort": {
+      "type": "string",
+      "title": "判断できないときの effort",
+      "description": "何の作業か読めない入力 (前の会話がないときの「続けて」など) で使う effort。session はセッションの effort のまま",
+      "options": ["session", "low", "medium", "high", "xhigh"],
+      "default": "session"
+    }
+  }
+}
