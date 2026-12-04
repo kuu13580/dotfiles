@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - nextscape/ns-mods の effort-router 0.12.1 (MIT) をもとに、プロンプトごとに effort を選ぶ mod を作った
 - 短い返事 (同意・確認・一覧からの選択) は、前の回答の中で指している作業で判定する。前の回答に一覧があれば、その項目も Haiku に渡す
+- 何の作業か読めない入力は Haiku が `unknown` と答え、設定 `unknownEffort` の effort で動く (初期値はセッションの effort のまま)
 - 起動時に effort が決まっているセッションでは何もしない: `claude -p`・SDK、`CLAUDE_CODE_EFFORT_LEVEL`、`--effort` (`--bg` では効かないため、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す)
 
 ### Removed

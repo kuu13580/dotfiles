@@ -141,6 +141,21 @@ describe('effort-router', () => {
     expect(seen.status).toEqual(['xhigh', 'medium', 'low'])
   })
 
+  test('work that cannot be told runs at the session effort by default', async ($, on) => {
+    const seen = world(on, ['unknown'])
+    await turn($, '続けて')
+    expect(seen.sent).toEqual(['xhigh'])
+    expect(seen.status).toEqual(['xhigh (unknown, session effort)'])
+  })
+
+  test('work that cannot be told runs at the configured effort', { options: { unknownEffort: 'high' } }, async ($, on) => {
+    const seen = world(on, ['low', 'unknown'])
+    await turn($, LONG)
+    await turn($, '続けて')
+    expect(seen.sent).toEqual(['low', 'high'])
+    expect(seen.status.at(-1)).toBe('high (unknown, default)')
+  })
+
   test('off forgets the turn before it', async ($, on) => {
     const seen = world(on, ['xhigh', 'medium'])
     await turn($, LONG, { answer: '設計しました。\n1. コミットして終了\n2. 全体を再設計する' })

@@ -4,6 +4,7 @@
 
 - 判定は Claude Haiku が1回行う (4秒で打ち切り)。軸は作業量ではなく「答えがどれだけ不確かか・見落としの損がどれだけ大きいか」
 - 判定するのは入力の形ではなく、入力が頼んでいる作業。同意 (「OK」)・確認・一覧からの選択 (「2で」) は、前の回答のどの作業を指しているかを読んで、その作業で判定する
+- 何の作業か読めない入力 (前の会話がないときの「続けて」など) は、Haiku が `unknown` と答え、設定の既定値で動く (初期値はセッションの effort のまま)
 - 依頼ではない入力 (完了通知・サブエージェントの報告・plugin のメッセージ) は判定せず、前の段階を引き継ぐ
 - 起動時に effort が決まっているセッション (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort`) では何もしない。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す (下の表)
 
@@ -56,6 +57,18 @@ flowchart TD
 - `/effort` で変えると、そのターン (ターンの合間なら次のターン) だけ設定どおりに動き、その次からまた判定する。ターンの合間の指定は `/clear` で取り消される
 - ずっと固定したいときは `/effort-router off` (PC 全体で止まる) か、起動時に `--effort` を付ける。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す
 
+### 設定
+
+`/config` のメニューで変える。ファイルに書くときは user 設定 (`~/.claude/settings.json`) の `pluginConfigs` に書く (project の設定は読まれない)。
+
+| 項目 | 値 | 内容 |
+| --- | --- | --- |
+| `unknownEffort` | `session` (初期値)・`low`・`medium`・`high`・`xhigh` | 何の作業か読めない入力で使う effort。`session` はセッションの effort のまま |
+
+```json
+"pluginConfigs": { "effort-router@kuu13580-marketplace": { "options": { "unknownEffort": "high" } } }
+```
+
 ## ステータスライン
 
 組み込みの effort 表示 (`◐ medium · /effort`) は mod の値を反映しない。mod の値はステータスラインの `effort-router:` の後ろに出る。
@@ -63,6 +76,7 @@ flowchart TD
 | 表示 | 意味 |
 | --- | --- |
 | `high` | 判定どおり high で動いている |
+| `xhigh (unknown, session effort)` / `high (unknown, default)` | 何の作業か読めず、セッションの effort / 設定の既定値で動いている |
 | `high (task notice, kept)` など | 判定せずに前の段階を引き継いだ。`error`・`unsure` は判定に失敗したとき |
 | `high (session effort)` | 引き継ぐ段階がない、または判定が効かないので、セッションの effort のまま動いている |
 | `high (set by /effort)` | `/effort` で変えたターン。段階はリクエストに載った時点で出る |

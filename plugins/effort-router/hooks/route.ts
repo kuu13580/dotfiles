@@ -19,10 +19,13 @@ const ANSWER_TAIL_CHARS = 300
 const REQUEST_HEAD_CHARS = 600
 const REQUEST_TAIL_CHARS = 200
 
-// The level a reply names: its first word, whatever case, marks or
-// punctuation wrap it ("High.", "**xhigh**").
+// The first word of a reply, whatever case, marks or punctuation wrap it
+// ("High.", "**xhigh**").
+const firstWord = (label: string | undefined) => label?.toLowerCase().match(/^[^a-z]*([a-z]+)/)?.[1]
+
+// The level a reply names.
 export function levelOf(label: string | undefined): Level | undefined {
-  const head = label?.toLowerCase().match(/^[^a-z]*([a-z]+)/)?.[1]
+  const head = firstWord(label)
   return LEVELS.find(level => level === head)
 }
 
@@ -184,15 +187,19 @@ export function compose(request: string, prev: Prev | null): string {
   return lines.join('\n')
 }
 
-// Why a turn runs at its level. `auto`: judged. Carrying the previous level
-// unjudged: `notice` (noticeOf), `unsure` (no label in the answer), `error`
-// (the call failed). `manual`: set by /effort, the session's effort as is.
-// `level` null: the session's effort as is.
-export type Why = 'auto' | 'notice' | 'manual' | 'unsure' | 'error'
+// Why a turn runs at its level. `auto`: judged. `unknown`: the work could not
+// be told, so the setting's level. Carrying the previous level unjudged:
+// `notice` (noticeOf), `unsure` (no label in the answer), `error` (the call
+// failed). `manual`: set by /effort, the session's effort as is. `level`
+// null: the session's effort as is.
+export type Why = 'auto' | 'unknown' | 'notice' | 'manual' | 'unsure' | 'error'
 export type Decision = { level: Level | null; why: Why }
 
-export function decide(answer: string | Error, prev: Level | null): Decision {
+// `unknownLevel`: the setting's level for work that cannot be told, null for
+// the session's effort.
+export function decide(answer: string | Error, prev: Level | null, unknownLevel: Level | null = null): Decision {
   if (answer instanceof Error) return { level: prev, why: 'error' }
+  if (firstWord(answer) === 'unknown') return { level: unknownLevel, why: 'unknown' }
   const judged = levelOf(answer)
   return judged === undefined ? { level: prev, why: 'unsure' } : { level: judged, why: 'auto' }
 }

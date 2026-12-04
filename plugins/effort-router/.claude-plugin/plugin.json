@@ -4,5 +4,14 @@
   "version": "1.0.0",
   "author": { "name": "m-tojo" },
   "license": "MIT",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "unknownEffort": {
+      "type": "string",
+      "title": "判断できないときの effort",
+      "description": "何の作業か読めない入力 (前の会話がないときの「続けて」など) で使う effort。session はセッションの effort のまま",
+      "options": ["session", "low", "medium", "high", "xhigh"],
+      "default": "session"
+    }
+  }
 }

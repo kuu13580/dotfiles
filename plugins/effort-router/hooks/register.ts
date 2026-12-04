@@ -45,7 +45,9 @@ type LogEntry = {
   outputTokens: number | null
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  // The effort for work that cannot be told ("session" reads as null: the session's own).
+  const unknownLevel = asLevel(String(options['unknownEffort']))
   let isOn = true
   // Why this session's effort is left as launched (skipReason), or null.
   let skip: string | null = null
@@ -137,7 +139,7 @@ export const register: Register = on => {
     } else if (notice !== null) {
       decision = { level: prevLevel, why: 'notice' }
     } else {
-      decision = decide(await judge($, compose(e.text, prev)), prevLevel)
+      decision = decide(await judge($, compose(e.text, prev)), prevLevel, unknownLevel)
     }
     // A /effort typed while the judgment ran holds for this turn.
     if (manualNext && notice === null) {
@@ -161,7 +163,7 @@ export const register: Register = on => {
       const shown = turn.applied
       turn.applied = asLevel(e.effort)
       if (routing() && turn.applied !== null && turn.applied !== shown) {
-        $.ui.status(`${turn.applied} (${turn.why === 'manual' ? 'set by /effort' : 'session effort'})`)
+        $.ui.status(`${turn.applied} (${turn.why === 'manual' ? 'set by /effort' : turn.why === 'unknown' ? 'unknown, session effort' : 'session effort'})`)
       }
       return yield* answered(turn, next(e))
     }
@@ -219,6 +221,7 @@ async function* answered<C, R extends { answer: string }>(turn: Turn, stream: As
 // The status line after the engine's "effort-router:" prefix.
 function label(level: Level, why: Why, notice: string | null): string {
   if (why === 'auto') return level
+  if (why === 'unknown') return `${level} (unknown, default)`
   return `${level} (${notice ?? why}, kept)`
 }
 
@@ -262,7 +265,7 @@ async function summarize($: EngineInterface): Promise<string> {
   if (log.length === 0) return 'no turns logged yet.'
   const rows = new Map<string, { n: number; ms: number }>()
   for (const one of log) {
-    const key = one.level ?? `default (${one.why})`
+    const key = one.why === 'unknown' ? `${one.level ?? 'default'} (unknown)` : (one.level ?? `default (${one.why})`)
     const row = rows.get(key) ?? { n: 0, ms: 0 }
     rows.set(key, { n: row.n + 1, ms: row.ms + one.durationMs })
   }

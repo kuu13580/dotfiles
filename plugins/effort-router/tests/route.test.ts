@@ -33,6 +33,9 @@ describe('route', () => {
     expect(decide(new Error('x'), 'high')).toEqual({ level: 'high', why: 'error' })
     expect(decide('nonsense', null)).toEqual({ level: null, why: 'unsure' })
     expect(decide('low', 'xhigh')).toEqual({ level: 'low', why: 'auto' })
+    // Work that cannot be told runs at the setting's level, the session's own when null
+    expect(decide('Unknown.', 'xhigh')).toEqual({ level: null, why: 'unknown' })
+    expect(decide('unknown', 'low', 'high')).toEqual({ level: 'high', why: 'unknown' })
   })
 
   test('the session effort reads as one of ours; max reads as xhigh', () => {
