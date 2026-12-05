@@ -129,10 +129,10 @@ if [ ${#CHANGED[@]} -gt 0 ] && [ ${#CONFLICT[@]} -eq 0 ]; then
   mkdir -p "$DIR/topics" || ok=0
   for f in "${CHANGED[@]}"; do [ "$ok" = 1 ] && { cp "$WORK/$f" "$DIR/$f.pc-tmp" || ok=0; }; done
   # 索引を最後に置き換える。途中で止まっても、索引が指す詳細が無い状態にしない
-  for f in "${CHANGED[@]}" CONTEXT.md; do
-    { [ "$f" = CONTEXT.md ] && [ ! -f "$DIR/$f.pc-tmp" ]; } && continue
-    [ "$ok" = 1 ] && { mv -f "$DIR/$f.pc-tmp" "$DIR/$f" && WRITTEN+=("$f") || ok=0; }
-  done
+  ORDERED=() INDEX_CHANGED=""
+  for f in "${CHANGED[@]}"; do if [ "$f" = CONTEXT.md ]; then INDEX_CHANGED=1; else ORDERED+=("$f"); fi; done
+  [ -z "$INDEX_CHANGED" ] || ORDERED+=(CONTEXT.md)
+  for f in "${ORDERED[@]}"; do [ "$ok" = 1 ] && { mv -f "$DIR/$f.pc-tmp" "$DIR/$f" && WRITTEN+=("$f") || ok=0; }; done
   if [ "$ok" != 1 ]; then
     for f in "${CHANGED[@]}"; do rm -f "$DIR/$f.pc-tmp"; done
     KEEP_WORK=1
