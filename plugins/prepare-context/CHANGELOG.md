@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-05
+
+### Changed
+
+- **記録を索引 (`CONTEXT.md`) と論点ごとの詳細 (`topics/<論点>.md`) に分けた。**`SessionStart` が注入するのは索引だけで、詳細は要るときに本体が読む。compact のたびに記録の全文が注入され、大きい記録ほど compact 後の文脈を消費していたため
+  - 1節が 2KB を超えたら詳細を `topics/` へ移し、索引に結論1行・リンク・読む場面を残す。小さい節は索引に全文を置いたままにする
+  - 索引の「現在地」は次にやることだけにし、観測・事実・決定は論点ごとの詳細へ仕分ける
+  - archive の扱いと、要約による圧縮の禁止は変えていない
+  - 既存の記録は自動では移行しない。索引が目安を超えた記録を、次の更新時に本体が切り出す
+- **目安を 64KB から 16KB に下げ、意味を「ログへの変質の警報」から「詳細を `topics/` へ移す合図」に変えた。**値は `scripts/lib.sh` の `PC_MAX_BYTES` に移し、Antigravity のアダプタと共有する (記録123件の実測で 75%点が 16.8KB)
+- 未反映の判定に使う記録済みの時刻に `topics/*.md` と archive の mtime を含めた (詳細だけを更新したときや、詳細を archive へ移して消したときに未反映と通知されないようにする)
+- `PreCompact` の分身に渡す作業用コピー・衝突の判定・書き戻しの対象に `topics/*.md` を含めた
+
+### Added
+
+- `SessionStart` が、索引のリンク切れと、索引から辿れない `topics/*.md` を知らせる
+- ログに `session_start` (注入した索引のバイト数・詳細の数とバイト数) を足した
+
 ## [0.6.0] - 2026-12-02
 
 ### Changed

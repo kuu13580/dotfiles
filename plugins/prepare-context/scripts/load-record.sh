@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
-# SessionStart フック: 引き継ぎ記録を stdout から文脈へ流し込む。
+# SessionStart フック: 引き継ぎ記録の索引 (CONTEXT.md) を stdout から文脈へ流し込む。詳細 (topics/) は注入しない。
 #
 # 注入は stdout を使う。プラグイン同梱の SessionStart では hookSpecificOutput.additionalContext が
 # Claude に渡らない既知の不具合があり修正予定もない (anthropics/claude-code#16538)。
 set -uo pipefail
 
-# 分量の上限ではなく、記録がログへ変質したことを知らせる警報の水準。
-# 実運用の記録の実測 (中央値 19KB / 最大 61KB) の上に余裕を取っている。
-MAX_BYTES=65536
-
 INPUT=$(cat)
 SOURCE=$(printf '%s' "$INPUT" | jq -r '.source // empty' 2>/dev/null) || SOURCE=""
 CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null) || CWD=""
+SID=$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null) || SID=""
 
 [ -n "$CWD" ] && cd "$CWD" 2>/dev/null
 
 . "$(dirname "$0")/lib.sh"
+PC_AGENT=claude
 pc_resolve || exit 0
 
 WHEN=$(pc_when)
@@ -32,17 +30,23 @@ if [ ! -f "$RECORD" ]; then
   exit 0
 fi
 
-printf '<!-- prepare-context: %s を自動読み込み。このタスクで確定済みの事実と決定です -->\n\n' "$RECORD"
+printf '%s\n\n' "$(pc_header)"
 cat "$RECORD"
 
-bytes=$(wc -c < "$RECORD")
-if [ "$bytes" -gt "$MAX_BYTES" ]; then
-  printf '\n---\nprepare-context: 記録が警報水準を超過 (%s / %s bytes)。上限ではなく、ログへの変質の合図。次の更新時に以下だけ点検し、該当が無ければそのままでよい。\n- 決着した調査の現在地 → 結論を事実に残し、現在地は CONTEXT.archive.md へ\n- 撤回・置き換えた決定 → archive へ\n- 探索の経路・生ログ → 取り除く\n- 同じ論点の食い違い → 事実・状態は今の値に書き換え、旧い決定は archive へ\n- 完了したタスク (マージ済みなど) → ユーザーに確認のうえディレクトリごと削除\n現役の根拠は archive へ移さない (注入されなくなる)。要約で縮めない。迷ったら残す。\n' \
-    "$bytes" "$MAX_BYTES"
-fi
+CHECKS=$(pc_checks)
+[ -z "$CHECKS" ] || printf '\n---\n%s\n' "$CHECKS"
+
+# 注入した分量を残し、切り出しの効果を後から測れるようにする
+topic_count=0 topic_bytes=0
+for f in "$TOPICS"/*.md; do
+  [ -f "$f" ] || continue
+  topic_count=$((topic_count + 1)); topic_bytes=$((topic_bytes + $(wc -c <"$f")))
+done
+pc_log session_start "$(jq -nc --arg src "$SOURCE" --argjson b "$(wc -c <"$RECORD")" --argjson n "$topic_count" --argjson tb "$topic_bytes" \
+  '{source: $src, injected_bytes: $b, topics: $n, topics_bytes: $tb}')"
 
 printf '\n---\n%s\n' "$WHEN"
 
 if [ "$SOURCE" = "compact" ]; then
-  printf '\n---\nprepare-context: 直前に compact が発生しました。上の記録と圧縮サマリを突き合わせ、記録に無い決定・確認した事実があれば、作業を再開する前に `/prepare-context <フェーズ>` で追記してください。\n'
+  printf '\n---\nprepare-context: 直前に compact が発生しました。圧縮サマリにある決定・確認した事実のうち、上の索引に結論が見当たらないものがあれば、作業を再開する前に `/prepare-context <フェーズ>` で追記してください。索引に行がある論点は、突き合わせのために詳細を読み直さなくてかまいません。\n'
 fi

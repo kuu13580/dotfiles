@@ -71,15 +71,17 @@ WORK="" SNAP="" OUT="" ERR="" KEEP_WORK=""
 cleanup() { for p in "$SNAP" "$OUT" "$ERR"; do [ -n "$p" ] && rm -rf "$p"; done; [ -n "$WORK" ] && [ -z "$KEEP_WORK" ] && rm -rf "$WORK"; }
 trap cleanup EXIT
 t=$(mktemp -d) && [ -d "$t" ] && WORK=$(cd "$t" && pwd -P) && [ "$WORK" != "$PWD" ] \
-  && SNAP=$(mktemp -d) && [ -d "$SNAP" ] && OUT=$(mktemp) && ERR=$(mktemp) || fail "一時ディレクトリを作れない"
+  && SNAP=$(mktemp -d) && [ -d "$SNAP" ] && OUT=$(mktemp) && ERR=$(mktemp) \
+  && mkdir -p "$WORK/topics" "$SNAP/topics" || fail "一時ディレクトリを作れない"
 # SNAP は WORK から作る。DIR から2回読むと、その間の別の書き込みで WORK と SNAP の版がずれる
-for f in CONTEXT.md CONTEXT.archive.md; do [ -f "$DIR/$f" ] && cp "$DIR/$f" "$WORK/$f" && cp "$WORK/$f" "$SNAP/$f"; done
+while IFS= read -r f; do cp "$DIR/$f" "$WORK/$f" && cp "$WORK/$f" "$SNAP/$f"; done < <(pc_files "$DIR")
 
 REASONS=$(printf '%s' "$PENDING" | jq -r '.reasons | join("、")')
 PROMPT="prepare-context: この会話はこれから compact される。あなたは compact 前の会話を引き継いだ記録係として1回だけ呼ばれている。会話の作業のうち引き継ぎ記録に未反映のもの (直近: ${REASONS}) を記録に反映してから終える。
-- 記録の作業用コピー: ${WORK}/CONTEXT.md。撤回・置き換えた決定の退避先: ${WORK}/CONTEXT.archive.md。本来の置き場 (${RECORD}) にはフックが書き戻すので触れない
+- 記録の作業用コピー: 索引 ${WORK}/CONTEXT.md、論点ごとの詳細 ${WORK}/topics/*.md。撤回・置き換えた決定の退避先: ${WORK}/CONTEXT.archive.md。本来の置き場 (${DIR}) にはフックが書き戻すので触れない
+- 詳細は索引の行が指すものを、更新する論点の分だけ Read で読む。新しい論点の詳細は ${WORK}/topics/<名前>.md (topics の直下、名前に空白・括弧を入れない) に Write で作り、索引に結論1行と [..](topics/<名前>.md) の形のリンクを足す。不要になった詳細の片付けと、既にある節を topics へ移す整理は本体が行うので、分身は未反映の分を書き足すだけにする (詳細のファイルを空にしない・索引のリンクを外さない・既存の節を移さない)
 - 書き方の基準は ${PC_SKILL} の「書き出す」「追記する」節。Read で読んでから書く (キーの解決と確認済みの印 .checked はフックが扱うので、スクリプトやコマンドは実行しない)
-- まずコピーを Read で読む。無ければ Write で作り、冒頭にタスクの一行説明を置く
+- まず索引のコピーを Read で読む。無ければ Write で作り、冒頭にタスクの一行説明を置く
 - 記録のコピー以外は変更しない (他のファイルの編集・コマンドの実行・作業の続き・質問をしない)
 終えるときは、更新した内容を1行で返す。残す事実が無ければ「記録の更新なし」とだけ返す。"
 
@@ -106,25 +108,33 @@ fi
 DENIED=$(printf '%s' "$FORK" | jq -r 'if (.permission_denials // []) == [] then "" else .permission_denials | map(. // "?") | join(",") end')
 [ -z "$DENIED" ] || fail "分身の操作が権限で拒否された: ${DENIED}" "$(jq -nc --argjson f "$FORK" '{fork: $f}')"
 
+# 書き戻しの対象 (索引・archive・topics 直下の .md) の外に分身が作ったファイルは、黙って捨てずに失敗として残す
+STRAY=$(cd "$WORK" && find . -type f | sed 's|^\./||' | grep -vxF -f <(pc_files "$WORK") | tr '\n' ' ')
+[ -z "$STRAY" ] || { KEEP_WORK=1; fail "分身が対象外の場所に書いた (${STRAY% })。分身の結果は ${WORK} に残した"; }
+
 # 起動時の写し (SNAP) と比べ、分身が変えたファイルと、実行中に別のセッションが変えたファイルを分ける。
 # mtime は秒単位で同じ秒の書き込みを見逃すため、内容で比べる
 same() { if [ -f "$1" ]; then [ -f "$2" ] && cmp -s "$1" "$2"; else [ ! -f "$2" ]; fi; }
 CHANGED=()
 CONFLICT=()
 WRITTEN=()
-for f in CONTEXT.md CONTEXT.archive.md; do
+while IFS= read -r f; do
   same "$WORK/$f" "$SNAP/$f" || CHANGED+=("$f")
   same "$DIR/$f" "$SNAP/$f" || CONFLICT+=("$f")
-done
-# 片方だけ書き戻すと、archive へ移した旧決定がどちらのファイルにも残らないことがあるため、衝突があれば何も書き戻さない
-# 一時ファイルへ全部コピーできてから rename で置き換え、コピーの失敗で片方だけ変わるのを防ぐ
+done < <({ pc_files "$WORK"; pc_files "$SNAP"; pc_files "$DIR"; } | sort -u)
+# 一部だけ書き戻すと、索引から詳細や archive へ移した内容がどのファイルにも残らないことがあるため、衝突があれば何も書き戻さない
+# 一時ファイルへ全部コピーできてから rename で置き換え、コピーの失敗で一部だけ変わるのを防ぐ
 if [ ${#CHANGED[@]} -gt 0 ] && [ ${#CONFLICT[@]} -eq 0 ]; then
   ok=1
-  mkdir -p "$DIR" || ok=0
-  for f in "${CHANGED[@]}"; do [ "$ok" = 1 ] && { cp "$WORK/$f" "$DIR/.$f.pc-tmp" || ok=0; }; done
-  for f in "${CHANGED[@]}"; do [ "$ok" = 1 ] && { mv -f "$DIR/.$f.pc-tmp" "$DIR/$f" && WRITTEN+=("$f") || ok=0; }; done
+  mkdir -p "$DIR/topics" || ok=0
+  for f in "${CHANGED[@]}"; do [ "$ok" = 1 ] && { cp "$WORK/$f" "$DIR/$f.pc-tmp" || ok=0; }; done
+  # 索引を最後に置き換える。途中で止まっても、索引が指す詳細が無い状態にしない
+  for f in "${CHANGED[@]}" CONTEXT.md; do
+    { [ "$f" = CONTEXT.md ] && [ ! -f "$DIR/$f.pc-tmp" ]; } && continue
+    [ "$ok" = 1 ] && { mv -f "$DIR/$f.pc-tmp" "$DIR/$f" && WRITTEN+=("$f") || ok=0; }
+  done
   if [ "$ok" != 1 ]; then
-    for f in "${CHANGED[@]}"; do rm -f "$DIR/.$f.pc-tmp"; done
+    for f in "${CHANGED[@]}"; do rm -f "$DIR/$f.pc-tmp"; done
     KEEP_WORK=1
     fail "書き戻しに失敗。分身の結果は ${WORK} に残した (書き戻せたもの: ${WRITTEN[*]:-なし})"
   fi
@@ -139,7 +149,7 @@ EXTRA=$(jq -nc --argjson f "$FORK" \
 SECS=$((($(pc_now_ms) - START) / 1000))
 if [ ${#CONFLICT[@]} -gt 0 ]; then
   log failed conflict "$EXTRA"
-  pc_notify "分身の実行中に ${CONFLICT[*]} が別に更新されたため、分身の結果はどちらのファイルにも書き戻しませんでした。compact 後に /prepare-context で追記してください"
+  pc_notify "分身の実行中に ${CONFLICT[*]} が別に更新されたため、分身の結果はどのファイルにも書き戻しませんでした。compact 後に /prepare-context で追記してください"
 elif [ ${#WRITTEN[@]} -gt 0 ]; then
   log recorded "" "$EXTRA"
   pc_notify "compact 前に分身が記録を更新しました (${SECS} 秒)"
