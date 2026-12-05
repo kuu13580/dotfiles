@@ -42,7 +42,7 @@
     {
       "name": "prepare-context",
       "source": "./plugins/prepare-context",
-      "description": "セッションやcompactを跨いで設計判断が失われないよう、確認した事実と決定を ~/.claude/contexts/<repo>/<key>/CONTEXT.md に残し、SessionStart で自動的に読み戻す。記録は本体が区切りで書き、未反映なら Stop で画面に知らせ、compact 直前は会話を引き継いだ分身に書かせる"
+      "description": "セッションやcompactを跨いで設計判断が失われないよう、確認した事実と決定を ~/.claude/contexts/<repo>/<key>/ の CONTEXT.md (索引) と topics/ (論点ごとの詳細) に残し、SessionStart で索引だけを自動的に読み戻す。記録は本体が区切りで書き、未反映なら Stop で画面に知らせ、compact 直前は会話を引き継いだ分身に書かせる"
     },
     {
       "name": "rebase-with-context",

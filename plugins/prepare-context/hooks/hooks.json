@@ -1,5 +1,5 @@
 {
-  "description": "SessionStart で引き継ぎ記録 (CONTEXT.md) を stdout から文脈へ流し込み、区切りで記録を書くよう伝える。Stop では記録に未反映の作業があれば画面に1行だけ知らせる (ブロックしない)。PreCompact では未反映のときだけ会話を引き継いだ分身に記録させる",
+  "description": "SessionStart で引き継ぎ記録の索引 (CONTEXT.md) を stdout から文脈へ流し込み、区切りで記録を書くよう伝える。Stop では記録に未反映の作業があれば画面に1行だけ知らせる (ブロックしない)。PreCompact では未反映のときだけ会話を引き継いだ分身に記録させる",
   "hooks": {
     "SessionStart": [
       {

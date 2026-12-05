@@ -40,16 +40,11 @@ fi
 
 # 記録を読み込み
 CONTENT=$(cat "$RECORD")
-HEADER=$(printf '<!-- prepare-context: %s を自動読み込み。確定済みの事実と決定です -->\n\n' "$RECORD")
+HEADER="$(pc_header)"$'\n\n'
 FULL_MSG="${HEADER}${CONTENT}"
 
-# 警報水準チェック
-MAX_BYTES=65536
-BYTES=$(wc -c < "$RECORD")
-if [ "$BYTES" -gt "$MAX_BYTES" ]; then
-  WARNING=$(printf '\n---\nprepare-context: 記録が警報水準を超えています (%s bytes / 水準 %s bytes)。肥大化していないか点検してください。' "$BYTES" "$MAX_BYTES")
-  FULL_MSG="${FULL_MSG}${WARNING}"
-fi
+CHECKS=$(pc_checks)
+[ -z "$CHECKS" ] || FULL_MSG="${FULL_MSG}"$'\n\n---\n'"${CHECKS}"
 FULL_MSG="${FULL_MSG}"$'\n\n---\n'"${WHEN}"
 
 jq -n --arg msg "$FULL_MSG" '{"injectSteps": [{"ephemeralMessage": $msg}]}'
