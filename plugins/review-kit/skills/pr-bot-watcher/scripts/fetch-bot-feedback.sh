@@ -47,13 +47,15 @@ results="[]"; failed=0; total=0; errf=$(mktemp); trap 'rm -f "$errf"' EXIT
 while IFS= read -r url; do
   total=$((total + 1))
   rc=0; out=$(bash "$feedback" "$url" 2>"$errf") || rc=$?
+  # fetch-pr-feedback は長い本文を毎回一時ディレクトリに書き出す (exit 3 でも) ので、3分ごとに溜まらないよう消す
+  if [[ "$rc" == 0 || "$rc" == 3 ]]; then
+    echo "$out" | jq -r '[.. | .body_file? // empty] | map(sub("/[^/]*$"; "")) | unique[] | select(test("/review-kit-feedback-[^/]+$"))' | xargs -r rm -rf
+  fi
   [[ "$rc" == 3 ]] && continue
   if [[ "$rc" != 0 ]]; then
     echo "警告: $url の指摘を取得できませんでした: $(head -1 "$errf")" >&2
     failed=$((failed + 1)); continue
   fi
-  # fetch-pr-feedback は長い本文を毎回一時ディレクトリに書き出すので、3分ごとに溜まらないよう消す
-  echo "$out" | jq -r '[.. | .body_file? // empty] | map(sub("/[^/]*$"; "")) | unique[] | select(test("/review-kit-feedback-[^/]+$"))' | xargs -r rm -rf
   # review-response は自分が作者の PR しか扱わない
   echo "$out" | jq -e '.pr.is_mine' >/dev/null || continue
   repo=$(echo "$out" | jq -r .repo); oid=$(echo "$out" | jq -r .pr.head_oid)
@@ -67,8 +69,9 @@ while IFS= read -r url; do
     | {number: .pr.number, title: .pr.title, url: .pr.url, repository: .repo,
        headRefName: .pr.head, headRefOid: .pr.head_oid, threads_truncated,
        bot_threads: ($threads | length), bot_review_bodies: ($bodies | length),
-       bots: ([$threads[].author, $bodies[].author] | unique)}')
-  if echo "$pr" | jq -e '.bot_threads + .bot_review_bodies > 0' >/dev/null; then
+       bots: ([$threads[].author, $bodies[].author] | map(sub("\\[bot\\]$"; "")) | unique)}')
+  # スレッドが100件を超えて取り切れないときは「対象なし」と言い切れないので、review-response に引き渡す
+  if echo "$pr" | jq -e '.bot_threads + .bot_review_bodies > 0 or .threads_truncated' >/dev/null; then
     results=$(echo "$results" | jq --argjson pr "$pr" '. + [$pr]')
   fi
 done <<<"$urls"

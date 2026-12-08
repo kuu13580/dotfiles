@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 要約だけの本文には review-response が返信しないので、登録より前の本文は対応済みとみなす (登録し直しても同じ本文で発火しない)。bot の PR コメント (CI・デプロイの通知など) は数えない
   - assignee モードはカレントリポジトリの自分が作者の PR に絞る。別リポジトリや他人の PR を検出すると、cron が消えるだけで何も対応されなかった
   - 指定した PR が OPEN でなくなったら cron を消して終わる (以前は7日間黙って発火し続けた)
+  - スレッドが100件を超えて取り切れない PR は、黙って「対象なし」にせず review-response に引き渡す
   - すべての PR で取得に失敗したときは、黙って次の発火を待たずにエラー (exit 1) として伝える
   - cron のプロンプトに埋め込むプラグインのパスを、登録時に実際のパスへ置き換える (発火時には `${CLAUDE_PLUGIN_ROOT}` が展開されないため)
   - review-kit が無いときの分岐をなくし、`review-kit:review-response` を PR の URL で呼ぶ
