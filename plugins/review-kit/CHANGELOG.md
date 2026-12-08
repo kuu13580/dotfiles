@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - cron のプロンプトに埋め込むプラグインのパスを、登録時に実際のパスへ置き換える (発火時には `${CLAUDE_PLUGIN_ROOT}` が展開されないため)
   - review-kit が無いときの分岐をなくし、`review-kit:review-response` を PR の URL で呼ぶ
 
+### Changed
+
+- pr-review: 必須でない指摘に「任意です」と言い切る定型句を付けるのをやめ、起きる条件と影響を書いて相手に判断を委ねる
+
 ## [0.1.3] - 2026-12-01
 
 ### Fixed
