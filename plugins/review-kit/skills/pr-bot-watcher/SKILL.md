@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 GitHub PRのbotレビューコメント(Copilot, Claude, Gemini等)を**3分間隔**で監視し、**まだ対応していない bot の指摘を検出した時点でcronを自己削除**する**ワンショット型**スキル。検出後は同じ review-kit の `review-response` に引き渡し、指摘の検証・修正・返信はそちらで行う。
 
-検出の対象は、カレントリポジトリの自分の PR で、bot が立てた未解決・未返信のスレッドと、head の commit より後に出た bot の未返信の変更要求 (CHANGES_REQUESTED)。返信済みのスレッドでは発火しない。bot のコメントだけのレビュー本文 (要約が大半で、review-response も返信しない) と PR コメント (CI・デプロイの通知など) は数えない。指定した PR が OPEN でなくなったら cron を消して終わる。人のレビューは監視しない (届くまで数時間〜数日かかり、3分間隔の監視には向かない)。
+検出の対象は、カレントリポジトリの自分の PR で、bot が立てた未解決・未返信のスレッドと、監視を登録した時刻と head の commit より後に出た bot の未返信のレビュー本文 (APPROVED・DISMISSED を除く)。返信済みのスレッドでは発火しない。要約だけの本文には review-response が返信しないので、登録より前の本文は対応済みとみなす (登録し直しても同じ本文で発火しない)。bot の PR コメント (CI・デプロイの通知など) は数えない。指定した PR が OPEN でなくなったら cron を消して終わる。人のレビューは監視しない (届くまで数時間〜数日かかり、3分間隔の監視には向かない)。
 
 ## 引数パース
 
@@ -77,7 +77,7 @@ gh auth status 2>&1
 ### Step 3: Cron プロンプト準備
 
 Read ツールで `${CLAUDE_PLUGIN_ROOT}/skills/pr-bot-watcher/references/cron-prompt.md` を読み取り、
-内容中の `{{TARGET}}` を `TARGET` の実値 (PR番号 or `assignee`) に、`{{PLUGIN_ROOT}}` を `${CLAUDE_PLUGIN_ROOT}` の値に置換する (cron の発火時にはプラグインのパスが展開されないため)。
+内容中の `{{TARGET}}` を `TARGET` の実値 (PR番号 or `assignee`) に、`{{PLUGIN_ROOT}}` を `${CLAUDE_PLUGIN_ROOT}` の値に (cron の発火時にはプラグインのパスが展開されないため)、`{{SINCE}}` を `date -u +%Y-%m-%dT%H:%M:%SZ` の出力 (登録時刻) に置換する。
 
 ### Step 4: Cron ジョブ登録
 
@@ -96,6 +96,7 @@ pr-bot-watcher の cron ジョブを登録しました。
 - 対象: {PR #<番号> | 自分アサインの全オープンPR}
 - 間隔: 3分ごと
 - 動作: まだ対応していない bot の指摘を検出した時点で cron を自動削除します (ワンショット)
+- 対象外: 登録より前に届いた bot のレビュー本文 (行に付いた指摘のスレッドは対象)。要約だけの本文でも、登録後に届けば発火します
 - セッション内でのみ有効、検出されなければ7日後に自動失効します
 
 手動で停止するには `/review-kit:pr-bot-watcher stop` を実行してください。

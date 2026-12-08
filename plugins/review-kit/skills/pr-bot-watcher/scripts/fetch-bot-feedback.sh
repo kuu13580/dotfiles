@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 # fetch-bot-feedback.sh
 # pr-bot-watcher の cron 用: カレントリポジトリの自分の PR に、まだ対応していない bot の指摘があるかを JSON で出す
-# 数えるもの: bot が立てた未解決・未返信のスレッドと、head の commit より後に出た bot の未返信の変更要求 (CHANGES_REQUESTED)
-# bot のコメントだけのレビュー本文 (要約が大半で review-response も返信しない) と PR コメント (CI・デプロイの通知) は数えない
+# 数えるもの: bot が立てた未解決・未返信のスレッドと、head の commit と --since (監視の登録時刻) より後に出た bot の未返信のレビュー本文
 # Usage:
-#   bash fetch-bot-feedback.sh            # 自分アサインのオープン PR
-#   bash fetch-bot-feedback.sh <PR番号>
+#   bash fetch-bot-feedback.sh [--since <ISO8601 UTC>]            # 自分アサインのオープン PR
+#   bash fetch-bot-feedback.sh [--since <ISO8601 UTC>] <PR番号>
 # Exit codes: 0 = 検出 / 1 = エラー / 2 = 作業ツリーに未コミットの変更がある / 3 = 対象なし / 4 = 指定した PR が OPEN でない
 
 set -euo pipefail
 
+since=""
+if [[ "${1:-}" == "--since" ]]; then
+  [[ "${2:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || {
+    echo "--since は 2026-01-01T00:00:00Z の形で指定してください。cron から呼ばれたときは /review-kit:pr-bot-watcher stop で止めて登録し直してください。" >&2; exit 1; }
+  since="$2"; shift 2
+fi
 target_pr="${1:-}"
+if [[ $# -gt 1 || "$target_pr" == -* ]]; then
+  echo "Usage: fetch-bot-feedback.sh [--since <ISO8601 UTC>] [<PR番号>]" >&2; exit 1
+fi
 feedback="$(dirname "$0")/../../review-response/scripts/fetch-pr-feedback.sh"
 
 dirty=$(git status --porcelain 2>&1) || { echo "git status の実行に失敗しました" >&2; exit 1; }
@@ -52,9 +60,10 @@ while IFS= read -r url; do
   head_at=$(gh api "repos/$repo/commits/$oid" --jq .commit.committer.date 2>"$errf") || {
     echo "警告: $url の head の commit を取得できませんでした: $(head -1 "$errf")" >&2
     failed=$((failed + 1)); continue; }
-  pr=$(echo "$out" | jq --arg head_at "$head_at" '
+  pr=$(echo "$out" | jq --arg head_at "$head_at" --arg since "$since" '
     [.threads[] | select(.is_bot and (.replied | not))] as $threads
-    | [.review_bodies[] | select(.is_bot and .state == "CHANGES_REQUESTED" and (.answered | not) and .at > $head_at)] as $bodies
+    | ([$head_at, $since] | max) as $after
+    | [.review_bodies[] | select(.is_bot and (.state | IN("APPROVED", "DISMISSED") | not) and (.answered | not) and .at > $after)] as $bodies
     | {number: .pr.number, title: .pr.title, url: .pr.url, repository: .repo,
        headRefName: .pr.head, headRefOid: .pr.head_oid, threads_truncated,
        bot_threads: ($threads | length), bot_review_bodies: ($bodies | length),

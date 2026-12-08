@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - pr-bot-watcher (旧 `pr-bot-watcher` v0.3.0 から移設): bot のレビューを3分間隔で監視し、検出したら cron を自己削除して review-response に引き渡す
-  - 発火の条件を「bot が立てた未解決・未返信のスレッド」と「head の commit より後に出た bot の未返信の変更要求 (CHANGES_REQUESTED)」に変えた。判定は review-response の `fetch-pr-feedback.sh` を使う。以前は対応済みの古い bot コメントが残っているだけで、監視を始めた直後に発火していた
-  - bot のコメントだけのレビュー本文 (要約が大半で、review-response も返信しないので残り続ける) と PR コメント (CI・デプロイの通知など) は数えない
+  - 発火の条件を「bot が立てた未解決・未返信のスレッド」と「監視の登録時刻と head の commit より後に出た bot の未返信のレビュー本文 (APPROVED・DISMISSED を除く)」に変えた。判定は review-response の `fetch-pr-feedback.sh` を使う。以前は対応済みの古い bot コメントが残っているだけで、監視を始めた直後に発火していた
+  - 要約だけの本文には review-response が返信しないので、登録より前の本文は対応済みとみなす (登録し直しても同じ本文で発火しない)。bot の PR コメント (CI・デプロイの通知など) は数えない
   - assignee モードはカレントリポジトリの自分が作者の PR に絞る。別リポジトリや他人の PR を検出すると、cron が消えるだけで何も対応されなかった
   - 指定した PR が OPEN でなくなったら cron を消して終わる (以前は7日間黙って発火し続けた)
   - すべての PR で取得に失敗したときは、黙って次の発火を待たずにエラー (exit 1) として伝える

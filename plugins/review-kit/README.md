@@ -20,7 +20,7 @@ Claude が行うすべてのレビューで同じ原則を使うためのプラ�
 | 自分の PR に来た指摘に対応する | `/review-response 123` | 指摘を確かめて直し、全件の返信案を出す。承認すると push・返信・再レビュー依頼まで行う。自分で付けたレビュー (行コメント・レビュー本文。AI が作った PR を自分でレビューしたときなど) も指示として扱う |
 | 自分の変更を見直す | `/self-review` | 見つけたものをその場で直す。実装の区切りでは Claude が自分で実行する |
 | 自分の下書きレビューを確かめる | `/check-review-validity 123` | 下書きの各指摘を ✅ 妥当 / ✏️ 要修正 / ❌ 取り下げ推奨 / ❓ 要確認 に分ける |
-| bot のレビューを待つ | `/review-kit:pr-bot-watcher 123` | 3分ごとに bot の未対応の指摘を確かめ、見つけたら cron を止めて review-response に引き渡す。止めるときは `/review-kit:pr-bot-watcher stop`。旧 pr-bot-watcher プラグインを入れている間は `/pr-bot-watcher` がどちらに当たるか決まらないので、`review-kit:` を付けて呼ぶ |
+| bot のレビューを待つ | `/review-kit:pr-bot-watcher 123` | 3分ごとに bot の未対応の指摘と、登録後に届いた bot のレビュー本文 (要約だけでも) を確かめ、見つけたら cron を止めて review-response に引き渡す。止めるときは `/review-kit:pr-bot-watcher stop`。旧 pr-bot-watcher プラグインを入れている間は `/pr-bot-watcher` がどちらに当たるか決まらないので、`review-kit:` を付けて呼ぶ |
 
 - PR 番号の代わりに URL も渡せる。省略すると、カレントブランチの PR や自分宛のレビュー依頼から選ぶ
 - 「PR #123 をレビューして」のような自然文でも動く (pr-bot-watcher は cron を登録するので、コマンドで呼んだときだけ動く)

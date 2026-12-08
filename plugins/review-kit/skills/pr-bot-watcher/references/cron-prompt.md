@@ -6,8 +6,8 @@
 
 TARGETの値に応じて以下のスクリプトを実行する:
 
-- TARGET が数字 (PR番号) の場合: `bash {{PLUGIN_ROOT}}/skills/pr-bot-watcher/scripts/fetch-bot-feedback.sh {{TARGET}}`
-- TARGET が `assignee` の場合: `bash {{PLUGIN_ROOT}}/skills/pr-bot-watcher/scripts/fetch-bot-feedback.sh`
+- TARGET が数字 (PR番号) の場合: `bash {{PLUGIN_ROOT}}/skills/pr-bot-watcher/scripts/fetch-bot-feedback.sh --since {{SINCE}} {{TARGET}}`
+- TARGET が `assignee` の場合: `bash {{PLUGIN_ROOT}}/skills/pr-bot-watcher/scripts/fetch-bot-feedback.sh --since {{SINCE}}`
 
 ### exit code の処理
 
@@ -16,7 +16,7 @@ TARGETの値に応じて以下のスクリプトを実行する:
 - **exit 2**: ダーティワークツリー → stderrの内容を通知して終了 (cronは削除しない)
 - **exit 3**: 対象なし → **完全に沈黙して終了**。ユーザーへの通知・サマリー出力・AskUserQuestionのいずれも行わない (次回cron発火を待つ。3分ごとの発火で都度通知するとノイズになるため)
 - **exit 4**: 指定した PR が OPEN でなくなった → Step 2 の手順で cron を削除し、stderr の内容と「監視を終了しました」を伝えて終了
-- **それ以外** (スクリプトが見つからない 127 など。review-kit を更新すると登録時のパスが消える): 「`/pr-bot-watcher stop` で止めてから `/pr-bot-watcher` で登録し直してください」と伝えて終了
+- **それ以外** (スクリプトが見つからない 127 など。review-kit を更新すると登録時のパスが消える): 「`/review-kit:pr-bot-watcher stop` で止めてから `/review-kit:pr-bot-watcher` で登録し直してください」と伝えて終了
 
 **重要**: exit 0・4 以外の場合は Cron を削除しないこと。次回以降の発火チャンスを残す。
 
