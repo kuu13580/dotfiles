@@ -21,13 +21,8 @@ GitHub PR の bot レビューコメント (Copilot / Claude / Gemini 等) を3�
 
 ### review-kit (v0.1.3)
 
-Claude が行うすべてのレビューで共有する原則 (3軸の観点・確度3段の検証・3軸の議論で直すかを決める) と、それを使う4スキル。self-review (実装の区切りで自分の差分を見直して直す) / review-response (自分の PR に来た指摘を検証して直し、返信案 → 承認後に push・返信・再レビュー依頼) / pr-review (他人の PR のレビューと修正確認) / check-review-validity (submit 前の下書きレビューの検証)。4つとも自然文で呼べ、冒頭で GitHub の状態を見て合うスキルへの切り替えを提案する。
+Claude が行うすべてのレビューで共有する原則 (3軸の観点・確度3段の検証・3軸の議論で直すかを決める) と、それを使う4スキル。self-review (実装の区切りで自分の差分を見直して直す) / review-response (自分の PR に来た指摘を検証して直し、返信案 → 承認後に push・返信・再レビュー依頼) / pr-review (他人の PR のレビューと修正確認) / check-review-validity (submit 前の下書きレビューの検証)。4つとも自然文で呼べ、冒頭で GitHub の状態を見て合うスキルへの切り替えを提案する。旧 pr-review・check-review-validity プラグインは廃止した (移行期間中で、呼ぶと review-kit に引き継ぐ。[deprecated/README.md](deprecated/README.md))。
 → [review-kit/README.md](review-kit/README.md)
-
-### pr-review (v0.8.0) / check-review-validity (v2.0.0)
-
-review-kit に移設済み。今までどおり `/pr-review`・`/check-review-validity` で呼ぶと、review-kit が入っていればそちらに引き継ぎ、入っていなければ review-kit の入れ方を案内する。
-→ [pr-review/README.md](pr-review/README.md) / [check-review-validity/README.md](check-review-validity/README.md)
 
 ### explain-change (v1.1.1)
 
@@ -88,4 +83,4 @@ rebase のコンフリクトを、base 側で該当行を変更した PR と自�
 ---
 
 新しいプラグインを追加したら、この一覧と `.claude-plugin/marketplace.json` に追記する。
-廃止するプラグインは削除せず `deprecated/` に退避する → [deprecated/README.md](deprecated/README.md)
+廃止するプラグインは削除せず `deprecated/` に移し、移行期間は marketplace に `(deprecated)` として残す → [deprecated/README.md](deprecated/README.md)

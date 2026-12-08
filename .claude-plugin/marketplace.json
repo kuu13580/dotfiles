@@ -3,6 +3,10 @@
   "owner": {
     "name": "kuu13580"
   },
+  "renames": {
+    "html-output-generator": null,
+    "wt-manager": null
+  },
   "plugins": [
     {
       "name": "sparkline-statusline",
@@ -26,13 +30,15 @@
     },
     {
       "name": "pr-review",
-      "source": "./plugins/pr-review",
-      "description": "pr-review は review-kit に移設済み。/pr-review で呼ばれたときに review-kit の pr-review へ引き継ぐか、review-kit の導入を案内する"
+      "displayName": "pr-review (deprecated)",
+      "source": "./plugins/deprecated/pr-review",
+      "description": "(deprecated) pr-review は review-kit に移設済み。/pr-review で呼ばれたときに review-kit の pr-review へ引き継ぐか、review-kit の導入を案内する"
     },
     {
       "name": "check-review-validity",
-      "source": "./plugins/check-review-validity",
-      "description": "check-review-validity は review-kit に移設済み。/check-review-validity で呼ばれたときに review-kit の check-review-validity へ引き継ぐか、review-kit の導入を案内する"
+      "displayName": "check-review-validity (deprecated)",
+      "source": "./plugins/deprecated/check-review-validity",
+      "description": "(deprecated) check-review-validity は review-kit に移設済み。/check-review-validity で呼ばれたときに review-kit の check-review-validity へ引き継ぐか、review-kit の導入を案内する"
     },
     {
       "name": "explain-change",

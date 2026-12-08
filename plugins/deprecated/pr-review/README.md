@@ -1,6 +1,8 @@
 # pr-review
 
-pr-review は [review-kit](../review-kit/README.md) プラグインに移した。このプラグインは、今までどおり `/pr-review` で呼ばれたときに review-kit へ案内するためだけに残している。
+> **DEPRECATED (2026-11-18)**: review-kit に移設済み。移行期間のため marketplace に残している。
+
+pr-review は [review-kit](../../review-kit/README.md) プラグインに移した。このプラグインは、今までどおり `/pr-review` で呼ばれたときに review-kit へ案内するためだけに残している。
 
 ## 呼んだときの動き
 
@@ -18,4 +20,4 @@ pr-review は [review-kit](../review-kit/README.md) プラグインに移した�
 /plugin uninstall pr-review@kuu13580-marketplace
 ```
 
-pr-review の機能と移設時の変更点は [review-kit の README](../review-kit/README.md) と [CHANGELOG](../review-kit/CHANGELOG.md) を参照。
+pr-review の機能と移設時の変更点は [review-kit の README](../../review-kit/README.md) と [CHANGELOG](../../review-kit/CHANGELOG.md) を参照。
