@@ -8,7 +8,10 @@ argument-hint: "[<PR番号> | <PR URL>]"
 
 自分の PR に来た指摘を **検証する → 3軸で議論する → 直す → 返信案を出す → 承認後に push・返信・再レビュー依頼** の順で回す。洗い出しはしない (指摘はもう来ている)。判断の基準は `${CLAUDE_PLUGIN_ROOT}/references/principles.md` (以下「原則」)。`${CLAUDE_PLUGIN_ROOT}` が未設定のときは、このスキル専用のスクリプトは base directory 直下の `scripts/`、プラグイン共通のものは base directory から `../../references/` と `../../scripts/` を使う。
 
-ユーザーの CLAUDE.md に修正・返信・確認の仕方のルールがあれば、そちらを優先する。
+ユーザーの CLAUDE.md に修正・返信・確認の仕方のルールがあれば、既定の手順よりそちらを優先する。
+
+**ユーザーの好み** (review-kit の設定 `preferences`。`/plugin configure` で書く): 「${user_config.preferences}」
+空のときと、変数のまま置き換わっていないときは未設定として扱う。このスキルの操作に当てはまる好みだけを、既定の手順と CLAUDE.md のルールより優先して使う (review-kit 用に書いた、より具体的な指定のため)。好みでも変えないもの: 人に届く操作 (人への返信・レビューの submit・Approve・人のスレッドの Resolve) は承認を得てから行う。このスキルが書き込まないと定めている操作 (読み取り専用、working tree に残す など) は変えない。
 
 ## Step 1: 合うスキルか確かめる
 
@@ -95,7 +98,7 @@ Step 7 の push に失敗して再開するときは、HEAD が `pr.head_oid` �
 
 1. **コミット**: `human_reviewed: true` (条件は Step 2) なら追加 commit。未レビューなら amend / fixup してよい。コミットメッセージはリポジトリの慣例に合わせる。修正が無い (質問への回答だけ・全件見送り) ときはコミットしない
 2. **push**: 手元に未 push の commit が無ければ飛ばして返信へ進む。push 先は PR の head を明示する (`git push <remote> HEAD:<pr.head>`。`<remote>` は `pr.head_repo` を指す remote)。amend した場合だけ `--force-with-lease`。push に失敗したら返信はせず、作った commit と残りの手順 (push・返信・再レビュー依頼) を伝えて止まる。再開するときは commit を作り直さず push からやり直す
-3. **返信**: スレッドには `bash ${CLAUDE_PLUGIN_ROOT}/scripts/reply-thread.sh <PR> <reply_to_comment_id> <本文ファイル>` (返信に目印を付け、自分のスレッドで指示と返信を見分けるため、他の方法で返信しない)。レビュー本文と PR コメントへの返信は `gh pr comment <PR> --body-file <本文ファイル>` で、冒頭に相手と元の指摘の URL (`url`) と要約を書く (次回の取得で、URL を含む返信がある指摘を対応済みとみなすため)
+3. **返信**: スレッドには `bash ${CLAUDE_PLUGIN_ROOT}/scripts/reply-thread.sh <PR> <reply_to_comment_id> <本文ファイル>` (返信に目印を付け、自分のスレッドで指示と返信を見分けるため、他の方法で返信しない)。レビュー本文と PR コメントへの返信は `gh pr comment <PR> --body-file <本文ファイル>` で、冒頭に相手と元の指摘の URL (`url`) と要約を書く (次回の取得で、URL を含む返信がある指摘を対応済みとみなすため)。好みで Resolve を求められていれば、返信したスレッドを `bash ${CLAUDE_PLUGIN_ROOT}/skills/pr-review/scripts/resolve-threads.sh <threads[].id>` で Resolve する (人のスレッドは承認を得てから)
 4. **再レビュー依頼**: 依頼の直前に `gh pr view <PR> --json reviews,reviewRequests` で最新の状態を取り直す。今回対応した指摘を出した人 (bot と自分を除く) のうち、最新のレビューが APPROVED の人を外して `gh pr edit <PR> --add-reviewer <login>,...` で依頼する。記録上の「再レビュー待ち」は古い可能性があるため根拠にしない
 
 ## Step 8: 報告する

@@ -85,6 +85,15 @@ column -t -s $'\t' ~/.claude/review-kit/usage.tsv         # これまでの記�
 
 報告に付く1回の範囲は、そのスキルを最後に呼んだ時点から報告まで (`--skill`)。review-response の中で呼ぶ self-review の分も含む。`--all` は、スキルを呼んだ時点から次に review-kit のスキルを呼ぶまでを1回として区切って出す。
 
+## 好みの設定
+
+`/plugin configure review-kit@kuu13580-marketplace` の `preferences` に、既定の手順より優先する好みを自由に書ける。全スキルが読む。
+
+- 例: 「bot への返信・commit・push は承認なしで行い、返信した bot のスレッドは Resolve する」
+- 各スキルは、自分の操作に当てはまる好みだけを使う。CLAUDE.md のルールと食い違えば好みを優先する
+- 好みでも変わらないもの: 人に届く操作 (人への返信・submit・Approve・人のスレッドの Resolve) は承認を取る。読み取り専用のスキルは書き込まない
+- Claude Code だけの機能。opencode・antigravity では未設定として動く
+
 ## 前提条件
 
 - `gh` CLI がインストール済みかつ認証済み (`gh auth login`)

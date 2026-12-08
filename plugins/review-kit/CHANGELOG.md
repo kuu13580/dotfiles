@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 設定 `preferences` (`userConfig`): 全スキルで既定の手順より優先する好みを自由入力で書ける。人に届く操作 (返信・submit・Approve・Resolve) は常に承認を取る
 - pr-bot-watcher (旧 `pr-bot-watcher` v0.3.0 から移設): bot のレビューを3分間隔で監視し、検出したら cron を自己削除して review-response に引き渡す
   - 発火の条件を「bot が立てた未解決・未返信のスレッド」と「監視の登録時刻と head の commit より後に出た bot の未返信のレビュー本文 (APPROVED・DISMISSED を除く)」に変えた。判定は review-response の `fetch-pr-feedback.sh` を使う。以前は対応済みの古い bot コメントが残っているだけで、監視を始めた直後に発火していた
   - 要約だけの本文には review-response が返信しないので、登録より前の本文は対応済みとみなす (登録し直しても同じ本文で発火しない)。bot の PR コメント (CI・デプロイの通知など) は数えない

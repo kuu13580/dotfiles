@@ -15,6 +15,9 @@ allowed-tools: Bash, Read, Grep, Glob, WebSearch, WebFetch, AskUserQuestion
 
 検証の基準 (確度と取り下げの条件) は `${CLAUDE_PLUGIN_ROOT}/references/principles.md` の §3 (以下「原則」) にある。`${CLAUDE_PLUGIN_ROOT}` が未設定のときは、このスキル専用のスクリプトは base directory 直下の `scripts/`、プラグイン共通のものは base directory から `../../references/` と `../../scripts/` を使う。
 
+**ユーザーの好み** (review-kit の設定 `preferences`。`/plugin configure` で書く): 「${user_config.preferences}」
+空のときと、変数のまま置き換わっていないときは未設定として扱う。このスキルの操作に当てはまる好みだけを、既定の手順と CLAUDE.md のルールより優先して使う (review-kit 用に書いた、より具体的な指定のため)。好みでも変えないもの: 人に届く操作 (人への返信・レビューの submit・Approve・人のスレッドの Resolve) は承認を得てから行う。このスキルが書き込まないと定めている操作 (読み取り専用、working tree に残す など) は変えない。
+
 ## 引数
 
 `$ARGUMENTS` を以下で解釈する (スクリプトが同じロジックでパースするので、そのまま渡せばよい):
