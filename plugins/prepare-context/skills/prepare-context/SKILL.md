@@ -33,9 +33,11 @@ description: セッションやcompactを跨いでも設計判断が失われな
 | `topics/<論点>.md` | 1論点の詳細 (根拠・理由・手順・潰した仮説・調査の観測) | しない。要るときに Read で読む | なし |
 | `CONTEXT.archive.md` | 撤回・置き換えられた決定と、変えた理由 | しない | なし |
 
-- キーの優先順位は **`git config --worktree prepare-context.key`（明示）→ ブランチ名**。明示キーを先に見るのは、タスク途中でブランチを切っても記録が孤立しないようにするため
-- default branch (`main` / `master` / `develop`) で明示キーも未設定なら `exit 1`。**その場合はキーを何にするかユーザーに尋ねて設定してから書き出す**
-- 明示キーは **`${CLAUDE_PLUGIN_ROOT}/scripts/set-key.sh <key>` で設定する** (`git config` を直接叩かない)。キーを worktree と紐付けて保存し、`git worktree add` で他 worktree に複製されたキーを無視させるため
+- キーの優先順位は **worktree の明示キー → ブランチ名 → セッションに紐づいたキー → 自動キー**。default branch (`main` / `master` / `develop`)・detached HEAD・git 外ではブランチ名を使わず、セッションごとに分ける。自動キーは `<repo>/session-<セッションID>` (git 外は `no-git/session-<セッションID>`) で、ユーザーに名前を尋ねなくてよい
+- 名前を付けるときは **`${CLAUDE_PLUGIN_ROOT}/scripts/set-key.sh <key>` を使う** (`git config` を直接叩かない)。ブランチ上では worktree とそのブランチに、default branch・detached HEAD・git 外ではこのセッションに紐づける。自動キーに書いた記録は名前のキーへ移る
+  - ユーザーが「`<名前>` の続き」と言ったら、`set-key.sh <名前>` でその既存の記録を今のセッションに紐づけ直し、出力されたキーの `CONTEXT.md` を Read する (付け直した記録は次の SessionStart まで注入されない)
+  - 記録を書いたあとでブランチを切ったら、`set-key.sh <直前のキーの / より後ろ>` で記録先を引き継ぐ (しないとブランチ名の新しい記録に変わる)
+- `exit 1` はセッション ID が取れない環境 (Claude Code 以外) で起きる。そのときはキーを何にするかユーザーに尋ね、`set-key.sh` で worktree に設定してから書き出す
 - `~/.claude/tasks/` は Claude Code 自身が使用中 (セッションUUID名のディレクトリに `.lock` / `.highwatermark`) のため使わない
 - リポジトリ内には置かない。`.gitignore` と PR の diff を汚さず、個人の作業スタイルをリポジトリの規約に混ぜないため
 - マージ後など記録が不要になったら、**ユーザーの確認を得てから** ディレクトリごと削除する

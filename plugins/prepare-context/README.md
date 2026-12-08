@@ -46,7 +46,7 @@ sequenceDiagram
 
     Note over U,A: 読む: セッション開始 (startup・resume・clear・compact)
     H->>K: キーを解決 (load-record.sh)
-    alt キー未解決 (default branch で明示キー無し)
+    alt キー未解決 (セッション ID が取れない)
         H-->>M: 何も出さない
     else 記録なし
         H-->>M: 記録が無いことの1行
@@ -61,8 +61,8 @@ sequenceDiagram
 
     Note over U,A: 書く: 作業の区切り、/prepare-context フェーズ名、または自然言語の依頼
     M->>K: キーを解決
-    opt キー未解決
-        M->>U: キーを尋ね、set-key.sh で worktree に紐付けて設定
+    opt 名前を付ける・「<名前> の続き」と言われた・default branch からブランチを切った
+        M->>K: set-key.sh で worktree かセッションに紐づける
     end
     M->>F: 結論・次にやること・保留を書き出す、または追記・書き換え
     M->>T: 2KB を超える論点の詳細を書く
@@ -148,21 +148,46 @@ v0.1.0 は3章構成をすべて表で固定していた。雛形が決定の `�
 
 `scripts/resolve-key.sh` が `<repo>/<key>` を1行で返す。
 
-1. `scripts/set-key.sh <slug>` で設定した明示キーがあり、**設定した worktree 自身のもの**なら `<repo>/<slug>`
-2. なければ非 default branch のとき `<repo>/<branch>` (`/` と空白は `-` に畳む)
-3. default branch (`main` / `master` / `develop` / `origin/HEAD` の指す先) / detached HEAD / 非 git → `exit 1`
+```mermaid
+flowchart TD
+    A{git リポジトリ内?} -->|いいえ| D
+    A -->|はい| B{この worktree の明示キー<br/>keyOwner 一致?}
+    B -->|あり| K1[そのキー]
+    B -->|なし| C{default branch /<br/>detached HEAD?}
+    C -->|いいえ| K2["&lt;repo&gt;/&lt;ブランチ名&gt;"]
+    C -->|はい| D{このセッションに<br/>紐づいたキー?}
+    D -->|あり<br/>名前を付けた・名前で付け直した| K3[そのキー]
+    D -->|なし| K4["&lt;repo&gt; か no-git の下に<br/>session-&lt;セッションID&gt; を作って紐づける"]
+```
 
-明示キーをブランチ名より先に見るのは、**タスク途中でブランチを切っても記録が孤立しない**ようにするため。`main` で調査してからブランチを切る流れが普通で、そこでキーが変わると直前まで書いた記録を見失う。`git config --worktree` は worktree スコープなので、1 worktree = 1タスクの粒度と一致する。
+ブランチ名は `/` と空白を `-` に畳む。default branch は `main` / `master` / `develop` / `origin/HEAD` の指す先。
 
-`set-key.sh` はキーと一緒に worktree の ID (`prepare-context.keyOwner`、main は `.`、linked は `worktrees/<id>`) を保存し、`resolve-key.sh` は ID が一致しないキーを無視する。**`git worktree add` は実行元の `config.worktree` を新 worktree へ複製する**ため、紐付けが無いと明示キーのある worktree から切った worktree がすべて同じ記録に書き込む。ID が無いキー (v0.3.x 以前の設定) も複製と区別できないので無視し、フックが `set-key.sh` での付け直しを案内する。
+明示キーをブランチ名より先に見るのは、**タスク途中でブランチを切っても記録が孤立しない**ようにするため。記録を書いてからブランチを切ったら、`set-key.sh` で直前のキーを設定して引き継ぐ。セッションに紐づいた記録があるのにブランチ名のキーに記録が無いときは、`SessionStart` が引き継ぎを案内する。
 
-default branch で自動解決を拒むのは、同一リポジトリの別タスクが同じキーを踏むと**他タスクの決定表に追記して過去の決定を汚染する**ため。記録が無い状態より悪い失敗なので、黙って解決しない。
+`set-key.sh` はキーと一緒に worktree の ID (`prepare-context.keyOwner`、main は `.`、linked は `worktrees/<id>`) と設定したブランチ (`prepare-context.keyBranch`) を保存し、`resolve-key.sh` は ID が一致しないキーと、設定したブランチから離れたキーを無視する。**`git worktree add` は実行元の `config.worktree` を新 worktree へ複製する**ため、紐付けが無いと明示キーのある worktree から切った worktree がすべて同じ記録に書き込む。ブランチと紐づけるのは、マージ後に同じ checkout で `main` に戻ったとき、次の作業が同じ記録に書き込まないようにするため (`keyBranch` の無い v0.7.0 までのキーはどのブランチでも使う)。ID が無いキー (v0.3.x 以前の設定) も複製と区別できないので無視し、フックが `set-key.sh` での付け直しを案内する。
+
+default branch でブランチ名を使わないのは、同一リポジトリの別タスクが同じキーを踏むと**他タスクの決定表に追記して過去の決定を汚染する**ため。代わりにセッションごとに分け、`main` のまま進むセッションも compact で記録を失わないようにする。その分、`main` での雑用・レビューのセッションにも書く時期の1行が注入され、作業があれば `Stop` が通知する。
+
+| 決定 | 理由 |
+| --- | --- |
+| セッション ID → キーの対応を `~/.claude/contexts/.sessions/<セッションID>` に置く (中身は `<repo>/<key>` の1行) | セッションを跨いで同じ checkout を使っても記録が混ざらない。`.` で始めるのは repo 名と衝突させないため |
+| 自動キーは `session-<セッションID全桁>` で、日付・自由な名前を付けない | ユーザーに見せる名前ではなく、更新日時で並べられ、ID で grep できれば足りる |
+| 自動キーは解決した時点で対応を作る | 後で cwd が git の内外をまたいでも、同じ記録を指し続ける |
+| default branch で `set-key.sh` を実行したら、checkout ではなくセッションに紐づける。自動キーに書いた記録は名前のキーへ移す | checkout に保存すると、同じ checkout の次の作業や同時に動く別セッションが同じ記録に書き込む |
+| 新しいセッションで「`<名前>` の続き」と言われたら、`set-key.sh <名前>` でそのキーに付け直す | 名前の無い自動キーは一覧から選ばせない (必要になってから足す) |
+| ブランチを切ったら `set-key.sh` で記録先を引き継ぐ | ブランチ名のキーに切り替わり、直前までの記録を見失うため |
+
+`.sessions/` のファイルは消さない (1件数十バイト)。
+
+セッション ID は、フックでは入力の `session_id` を環境変数 `PREPARE_CONTEXT_SESSION_ID` で `resolve-key.sh` に渡し、スキル (Bash ツール) では Claude Code が設定する `CLAUDE_CODE_SESSION_ID` を使う。`--resume` ではセッション ID が変わらない (2.1.339 で実測) ため、resume 後も同じ記録を読み戻す。`/clear` と `--fork-session` では ID が変わり、新しい自動キーになる。仕切り直しの意図とみなし、続けるなら名前で付け直すかブランチを切る。セッション ID が取れない環境 (Antigravity など) では v0.7.0 と同じく default branch では解決せず、`set-key.sh` は worktree に保存する。
+
+default branch の checkout に v0.7.0 までの `set-key.sh` で保存した明示キーは、引き続きセッションより優先される。`set-key.sh` は default branch でこのキーがあると、外すよう案内して失敗する。
 
 ## SessionStart フックの挙動
 
 | 状態 | 出力 |
 | --- | --- |
-| キー未解決 | 無音 (exit 0)。`main` での雑用・レビューセッションにノイズを出さない |
+| キー未解決 (セッション ID が取れない) | 無音 (exit 0) |
 | キー解決済み・記録なし | 記録が無いことと、書く時期の1行 |
 | キー解決済み・記録あり | 索引 (`CONTEXT.md`) の全文と、書く時期の1行。`topics/` は注入しない |
 | 上記に加え索引が目安 (16KB) 超過 | 2KB を超える節と「現在地」に積んだ内容を `topics/` へ移す手順の数行 |
@@ -212,6 +237,7 @@ flowchart LR
 | 未反映の作業あり | `prepare-context: 記録に未反映の作業があります (ファイル編集・コミット)。閉じる・放置する前に /prepare-context` |
 | 反映済み・作業なし・キー未解決 | 無音 |
 
+- default branch・git 外のセッションも自動キーで判定するため、作業があれば通知が出る
 - 通知はそのターンの作業に限らず、記録されるまで毎ターン出る。閉じる・放置する前に見て `/prepare-context` を打つための表示なので、未反映の状態を示す
 - 本体が残す事実なしと判断したときは `.checked` を touch して通知を消す (SKILL.md の「追記する」)
 - `systemMessage` はユーザーの画面にだけ出て、モデルには渡らず、ターンも続かない (tmux で確認)
@@ -245,7 +271,8 @@ claude -p --resume <session_id> --fork-session --no-session-persistence \
 | 分身の失敗・タイムアウト・権限で拒否された操作がある | `compact 前の自動記録に失敗しました (理由)。compact 後に /prepare-context で追記してください`。何も書き戻さない | 進む |
 | 書き戻しの失敗 | 同上。理由に分身の結果を残した作業用コピーのパスを出す (一時ファイルに写してから rename するので、記録が途中まで書かれることはない) | 進む |
 | 分身が記録を変え、その実行中に索引・詳細・archive のどれかが別に更新された | `分身の実行中に <ファイル名> が別に更新されたため、分身の結果はどのファイルにも書き戻しませんでした。compact 後に /prepare-context で追記してください`。どのファイルも書き戻さない (一部だけだと、索引から詳細や archive へ移した内容がどこにも残らないことがある)。比較は起動時の写しとの内容で行う | 進む |
-| 反映済み・キー未解決 | 無音 | 進む |
+| キー未解決 (セッション ID が取れない) | `記録先のキーが決まらないため、compact 前の自動記録をしませんでした。compact 後に /prepare-context で記録してください` | 進む |
+| 反映済み | 無音 | 進む |
 
 - 文脈が溢れたときの reactive compact は上限付近で始まるため、分身も入りきらず失敗することがある。そのときは通知だけ出す
 - 分身は本体の prompt cache に乗る (約24万トークンの対話セッションで実測: cache_read 23.6万 / cache_creation 0.9万)
@@ -305,7 +332,7 @@ prepare-context/
   scripts/lib.sh                                  共通処理 (キー解決・ログ・記録の基準)
   scripts/pending.sh                              未反映の判定 (エージェントによらない)
   scripts/resolve-key.sh                          キー解決 (フックとスキルの両方から呼ぶ)
-  scripts/set-key.sh                              明示キーを worktree に紐付けて設定
+  scripts/set-key.sh                              明示キーを worktree かセッションに紐付けて設定
   scripts/load-record.sh                          SessionStart 本体
   scripts/claude/transcript.jq                    transcript の読み方 (発言・compact 境界・記録への接触)
   scripts/claude/events.sh                        transcript → 判定の入力

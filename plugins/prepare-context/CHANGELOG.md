@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-09
+
+### Changed
+
+- **default branch・detached HEAD・git 外でも記録先を決めるようにした。**ブランチ名が使えないときはセッションごとに分け、`<repo>/session-<セッションID>` (git 外は `no-git/session-<セッションID>`) を自動キーとして作る。v0.7.0 までは解決を拒んでいたため、`main` のまま進むセッションは自動 compact でも何も記録されず、気づく手段も無かった
+  - セッション ID → キーの対応は `~/.claude/contexts/.sessions/<セッションID>` に置く。フックは入力の `session_id`、スキルは `CLAUDE_CODE_SESSION_ID` で引く
+  - 優先順は worktree の明示キー → ブランチ名 → セッションに紐づいたキー → 自動キー
+- **`set-key.sh` は default branch・detached HEAD・git 外では、checkout ではなくセッションにキーを紐づける。**checkout に保存すると、同じ checkout の次の作業や同時に動く別セッションが同じ記録に書き込んでいた。新しいセッションで既存のキーに付け直すときも同じ手順を使う
+  - 自動キーに書いた記録は、名前を付けたキーへ移す
+  - default branch でこの worktree の明示キー (v0.7.0 までに保存したもの) があると、セッションより優先されるため、外すよう案内して失敗する
+  - セッション ID が取れない環境 (Antigravity など) では従来どおり worktree に保存する
+- **ブランチ上で `set-key.sh` で設定したキーは、そのブランチでだけ使う** (`prepare-context.keyBranch`)。マージ後に同じ checkout で `main` に戻ったとき、次の作業が同じ記録に書き込んでいた。`keyBranch` の無い既存のキーはこれまでどおりどのブランチでも使う
+- `SessionStart` は、ブランチ名のキーに記録が無く、このセッションに紐づいた記録があるとき、`set-key.sh` での引き継ぎを案内する
+- `PreCompact` でキーが決まらず記録しなかったときは、画面に1行で知らせる (これまではログに残すだけだった)
+
 ## [0.7.0] - 2026-12-05
 
 ### Changed
