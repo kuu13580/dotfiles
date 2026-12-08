@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - pr-review: 必須でない指摘に「任意です」と言い切る定型句を付けるのをやめ、起きる条件と影響を書いて相手に判断を委ねる
+- pr-review: 破壊的な挙動の【確認】を `【確認/critical・要仕様照合】` にする。仕様に書かれていても出す確認なので、レビュアーが仕様に合意していれば削除し、疑問があれば送るための印を付ける
 
 ## [0.1.3] - 2026-12-01
 
