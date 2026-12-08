@@ -2,47 +2,34 @@
 # 記録の置き場キー "<repo>/<key>" を解決する。hooks とスキルの両方から呼ばれる。
 #
 # 解決できたら stdout に1行出して exit 0、できなければ無出力で exit 1。
-# default branch では自動解決を拒む。同一リポジトリの別タスクが同じキーを踏むと、
-# 他タスクの決定表に追記して過去の決定を汚染するため (記録が無い状態より悪い)。
+# 優先順: この worktree の明示キー → ブランチ名 → このセッションに紐づいたキー → 自動キー (セッションに紐づけて作る)。
+# default branch・detached HEAD・git 外ではブランチ名を使わない。同一リポジトリの別タスクが同じキーを踏むと、
+# 他タスクの決定表に追記して過去の決定を汚染するため (記録が無い状態より悪い)。代わりにセッションで分ける。
+# セッション ID は PREPARE_CONTEXT_SESSION_ID (フックが入力から渡す)、無ければ CLAUDE_CODE_SESSION_ID から取る。
 set -uo pipefail
 
-git rev-parse --git-common-dir >/dev/null 2>&1 || exit 1
+. "$(dirname "$0")/lib.sh"
 
-common_dir=$(git rev-parse --git-common-dir)
-[ "${common_dir#/}" = "$common_dir" ] && common_dir="$(cd "$common_dir" && pwd)"
-repo=$(basename "$(dirname "$common_dir")")
+repo=$(pc_repo)
 
-# パス区切りと空白を - に畳む
-sanitize() { printf '%s' "$1" | tr '/[:space:]\\:*?"<>|' '-' ; }
-
-is_default_branch() {
-  case "$1" in
-    main | master | develop | HEAD) return 0 ;;
-  esac
-  local origin_head
-  origin_head=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || return 1
-  [ "$1" = "${origin_head#origin/}" ]
-}
-
-# 明示キーが最優先。ブランチ名より先に見るのは、タスク途中でブランチを切っても
-# 記録が孤立しないようにするため (main で調査 → ブランチを切って実装、が普通の流れ)
-# git worktree add は config.worktree を複製するため、設定した worktree の ID (set-key.sh) と
-# 一致しないキーは他 worktree からの複製とみなして無視する
-key=$(git config prepare-context.key 2>/dev/null) || key=""
-owner=$(git config prepare-context.keyOwner 2>/dev/null) || owner=""
-self=$(git rev-parse --absolute-git-dir)
-self=${self#"$(git rev-parse --path-format=absolute --git-common-dir)"}; self=${self#/}; self=${self:-.}
-
-if [ -n "$key" ] && [ "$owner" = "$self" ]; then
-  printf '%s/%s\n' "$repo" "$(sanitize "$key")"
-  exit 0
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  # 明示キーをブランチ名より先に見るのは、タスク途中でブランチを切っても記録が孤立しないようにするため
+  # git worktree add は config.worktree を複製するため、設定した worktree の ID (set-key.sh) と
+  # 一致しないキーは他 worktree からの複製とみなして無視する
+  if key=$(pc_worktree_key); then
+    printf '%s/%s\n' "$repo" "$(pc_sanitize "$key")"
+    exit 0
+  fi
+  if ! pc_branchless; then
+    printf '%s/%s\n' "$repo" "$(pc_sanitize "$(git rev-parse --abbrev-ref HEAD)")"
+    exit 0
+  fi
 fi
 
-branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || branch=""
+pc_session_key && exit 0
 
-if [ -n "$branch" ] && ! is_default_branch "$branch"; then
-  printf '%s/%s\n' "$repo" "$(sanitize "$branch")"
-  exit 0
-fi
-
-exit 1
+# 自動キーは作った時点でセッションに紐づけ、後で cwd が git の内外をまたいでも同じ記録を指すようにする
+sid=$(pc_session_id) || exit 1
+key="$repo/session-$sid"
+pc_bind_session "$key" || exit 1
+printf '%s\n' "$key"

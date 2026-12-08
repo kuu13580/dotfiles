@@ -4,11 +4,15 @@ PC_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PC_CONTEXTS="$HOME/.claude/contexts"
 PC_LOG="${PREPARE_CONTEXT_LOG:-$PC_CONTEXTS/prepare-context.log.jsonl}"
 PC_SKILL="$PC_SCRIPTS/../skills/prepare-context/SKILL.md"
+# セッション ID → キーの対応。中身は "<repo>/<key>" の1行。repo 名と衝突しないよう . で始める
+PC_SESSIONS="$PC_CONTEXTS/.sessions"
 # 索引 (CONTEXT.md) から詳細を切り出す目安。分量の上限ではない
 PC_MAX_BYTES=16384
 
-# カレントディレクトリからキーを解決し KEY / DIR / RECORD / TOPICS / ARCHIVE / CHECKED を設定する。未解決なら 1
+# カレントディレクトリとセッションからキーを解決し KEY / DIR / RECORD / TOPICS / ARCHIVE / CHECKED を設定する。未解決なら 1。
+# フックは入力の session_id を SID に入れてから呼ぶ (環境変数の CLAUDE_CODE_SESSION_ID より優先する)
 pc_resolve() {
+  [ -z "${SID:-}" ] || export PREPARE_CONTEXT_SESSION_ID="$SID"
   KEY=$("$PC_SCRIPTS/resolve-key.sh") || return 1
   DIR="$PC_CONTEXTS/$KEY"
   RECORD="$DIR/CONTEXT.md"
@@ -99,3 +103,70 @@ pc_log() {
 }
 
 pc_notify() { jq -nc --arg m "prepare-context: $1" '{systemMessage: $m}'; }
+
+# --- キーの解決 (resolve-key.sh・set-key.sh から使う) ---
+
+# パス区切りと空白を - に畳む
+pc_sanitize() { printf '%s' "$1" | tr '/[:space:]\\:*?"<>|' '-'; }
+
+# git 内ならリポジトリ名、git 外なら no-git
+pc_repo() {
+  local common_dir
+  common_dir=$(git rev-parse --git-common-dir 2>/dev/null) || { echo no-git; return; }
+  [ "${common_dir#/}" = "$common_dir" ] && common_dir="$(cd "$common_dir" && pwd)"
+  basename "$(dirname "$common_dir")"
+}
+
+# 記録先をブランチ名で決められない状態 (git 外・default branch・detached HEAD) なら 0
+pc_branchless() {
+  local branch origin_head
+  branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || return 0
+  case "$branch" in main | master | develop | HEAD) return 0 ;; esac
+  origin_head=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || return 1
+  [ "$branch" = "${origin_head#origin/}" ]
+}
+
+# worktree の ID。main worktree は "."、linked worktree は "worktrees/<id>"
+pc_worktree_id() {
+  local id
+  id=$(git rev-parse --absolute-git-dir) || return 1
+  id=${id#"$(git rev-parse --path-format=absolute --git-common-dir)"}; id=${id#/}
+  printf '%s\n' "${id:-.}"
+}
+
+# この worktree に set-key.sh で設定した明示キー (他 worktree からの複製は除く)。無ければ 1。
+# 設定したブランチ (keyBranch) から離れたら使わない。マージ後に main へ戻った checkout の次の作業が同じ記録に書き込むため
+pc_worktree_key() {
+  local key owner branch
+  key=$(git config prepare-context.key 2>/dev/null) || return 1
+  owner=$(git config prepare-context.keyOwner 2>/dev/null) || return 1
+  [ -n "$key" ] && [ "$owner" = "$(pc_worktree_id)" ] || return 1
+  branch=$(git config prepare-context.keyBranch 2>/dev/null) || branch=""
+  [ -z "$branch" ] || [ "$branch" = "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" ] || return 1
+  printf '%s\n' "$key"
+}
+
+# このセッションの ID。ファイル名に使うため英数字・-・_ 以外を含むものは無いものとする
+pc_session_id() {
+  local sid=${PREPARE_CONTEXT_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}
+  case "$sid" in '' | *[!A-Za-z0-9_-]*) return 1 ;; esac
+  printf '%s\n' "$sid"
+}
+
+# このセッションに紐づいたキー ("<repo>/<key>")。無ければ 1
+pc_session_key() {
+  local sid key
+  sid=$(pc_session_id) || return 1
+  [ -f "$PC_SESSIONS/$sid" ] || return 1
+  key=$(head -n 1 "$PC_SESSIONS/$sid")
+  case "$key" in */*/* | ./* | ../* | */. | */..) return 1 ;; ?*/?*) ;; *) return 1 ;; esac
+  printf '%s\n' "$key"
+}
+
+# usage: pc_bind_session <"<repo>/<key>">。このセッションをキーに紐づける
+pc_bind_session() {
+  local sid tmp
+  sid=$(pc_session_id) || return 1
+  mkdir -p "$PC_SESSIONS" && tmp=$(mktemp "$PC_SESSIONS/.$sid.XXXXXX") || return 1
+  printf '%s\n' "$1" >"$tmp" && mv -f "$tmp" "$PC_SESSIONS/$sid" || { rm -f "$tmp"; return 1; }
+}

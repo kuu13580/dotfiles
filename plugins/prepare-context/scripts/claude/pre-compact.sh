@@ -40,7 +40,11 @@ fail() {
 }
 
 [ -f "$TRANSCRIPT" ] && [ -n "$SID" ] || { log skipped no_transcript; exit 0; }
-pc_resolve || { log skipped key_unresolved; exit 0; }
+pc_resolve || {
+  log skipped key_unresolved
+  pc_notify "記録先のキーが決まらないため、compact 前の自動記録をしませんでした。compact 後に /prepare-context で記録してください"
+  exit 0
+}
 
 LAST=$(pc_reverse "$TRANSCRIPT" | jq -nRc 'first(inputs | fromjson? // empty
   | select(.type == "assistant" and (.isSidechain | not) and .message.usage and .message.model != "<synthetic>"))
