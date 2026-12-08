@@ -19,6 +19,7 @@ flowchart LR
 | --- | --- | --- |
 | 2026-11-18 | pr-review (v0.8.1) | review-kit の pr-review |
 | 2026-11-18 | check-review-validity (v2.0.1) | review-kit の check-review-validity |
+| 2026-12-09 | pr-bot-watcher (v0.4.0) | review-kit の pr-bot-watcher |
 
 ## 保管
 

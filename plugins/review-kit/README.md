@@ -1,6 +1,6 @@
 # review-kit
 
-Claude が行うすべてのレビューで同じ原則を使うためのプラグイン。PR 番号を渡すだけで、レビュー・指摘への対応・自分の変更の見直しまでを同じ基準で回す。原則は `references/principles.md` の1か所に置き、4つのスキルがそこから読む。
+Claude が行うすべてのレビューで同じ原則を使うためのプラグイン。PR 番号を渡すだけで、レビュー・指摘への対応・自分の変更の見直しまでを同じ基準で回す。原則は `references/principles.md` の1か所に置き、4つのスキルがそこから読む。bot のレビューを待って review-response に引き渡す監視 (pr-bot-watcher) も入っている。
 
 ## インストール
 
@@ -20,10 +20,11 @@ Claude が行うすべてのレビューで同じ原則を使うためのプラ�
 | 自分の PR に来た指摘に対応する | `/review-response 123` | 指摘を確かめて直し、全件の返信案を出す。承認すると push・返信・再レビュー依頼まで行う。自分で付けたレビュー (行コメント・レビュー本文。AI が作った PR を自分でレビューしたときなど) も指示として扱う |
 | 自分の変更を見直す | `/self-review` | 見つけたものをその場で直す。実装の区切りでは Claude が自分で実行する |
 | 自分の下書きレビューを確かめる | `/check-review-validity 123` | 下書きの各指摘を ✅ 妥当 / ✏️ 要修正 / ❌ 取り下げ推奨 / ❓ 要確認 に分ける |
+| bot のレビューを待つ | `/review-kit:pr-bot-watcher 123` | 3分ごとに bot の未対応の指摘を確かめ、見つけたら cron を止めて review-response に引き渡す。止めるときは `/review-kit:pr-bot-watcher stop`。旧 pr-bot-watcher プラグインを入れている間は `/pr-bot-watcher` がどちらに当たるか決まらないので、`review-kit:` を付けて呼ぶ |
 
 - PR 番号の代わりに URL も渡せる。省略すると、カレントブランチの PR や自分宛のレビュー依頼から選ぶ
-- 「PR #123 をレビューして」のような自然文でも動く
-- どのスキルを呼んでも、最初にローカルと GitHub の状態を見て、別のスキルが合えば切り替えを提案する ([references/routing.md](references/routing.md))
+- 「PR #123 をレビューして」のような自然文でも動く (pr-bot-watcher は cron を登録するので、コマンドで呼んだときだけ動く)
+- pr-bot-watcher 以外のスキルは、最初にローカルと GitHub の状態を見て、別のスキルが合えば切り替えを提案する ([references/routing.md](references/routing.md))
 - 深さや観点は引数で足せる: `/pr-review 123 max` (漏れ探しまで行う)、`/self-review +security` (追加観点を指定)。pr-review の引数の詳細は [skills/pr-review/SKILL.md](skills/pr-review/SKILL.md)
 
 ### GitHub への書き込み
@@ -32,7 +33,7 @@ Claude が行うすべてのレビューで同じ原則を使うためのプラ�
 | --- | --- |
 | pr-review | pending への投稿は確認なし。Approve・返信・Resolve は承認後。submit はしない |
 | review-response | 返信・再レビュー依頼は、返信案と push の承認後 |
-| self-review / check-review-validity | なし |
+| self-review / check-review-validity / pr-bot-watcher | なし (pr-bot-watcher は検出後に review-response を呼ぶ) |
 
 ## レビューの観点と流れ
 
@@ -88,6 +89,7 @@ column -t -s $'\t' ~/.claude/review-kit/usage.tsv         # これまでの記�
 
 - `gh` CLI がインストール済みかつ認証済み (`gh auth login`)
 - `jq` / `python3` / `git` がインストール済み
+- pr-bot-watcher: 作業ツリーがクリーン (未コミットの変更があると、3分ごとに確認をスキップしたと通知する)。監視するのはカレントリポジトリの PR だけ
 - 推奨: `explain-change` (pr-review が変更の解説ページを作るのに使う)。無くても動くが、解説は 5 行の要点だけになり、報告で入れ方を案内する
 - 任意: `ui-principles` (UI の追加観点で使う)、`readable-writing` (報告に使う)。無ければその部分を省いて進む
 
@@ -111,13 +113,16 @@ review-kit/
 │   │   ├── SKILL.md
 │   │   └── scripts/fetch-pr-feedback.sh   # 自分の PR に来た未解決の指摘とレビュアーの状態
 │   ├── pr-review/               # SKILL.md / references (フェーズA・B) / scripts
-│   └── check-review-validity/   # SKILL.md / scripts
+│   ├── check-review-validity/   # SKILL.md / scripts
+│   └── pr-bot-watcher/          # SKILL.md / references/cron-prompt.md / scripts/fetch-bot-feedback.sh
 ├── CHANGELOG.md
 └── README.md
 ```
 
 ## 旧プラグインからの移行
 
-`pr-review` (v0.7.0) と `check-review-validity` (v1.0.1) はこのプラグインに移した。移した時点での変更点は [CHANGELOG.md](CHANGELOG.md)。
+`pr-review` (v0.7.0)・`check-review-validity` (v1.0.1)・`pr-bot-watcher` (v0.3.0) はこのプラグインに移した。移した時点での変更点は [CHANGELOG.md](CHANGELOG.md)。
 
-旧プラグインは、review-kit へ案内するだけのプラグインとして marketplace に残している。今までどおり `/pr-review` などで呼ぶと、review-kit が入っていればそちらに引き継ぎ、入っていなければ入れ方を案内する。移行は `/plugin marketplace update kuu13580-marketplace` → `/plugin install review-kit@kuu13580-marketplace` → `/review-kit:pr-review` などで動くことを確かめる → `/plugin uninstall pr-review@kuu13580-marketplace` などで旧プラグインを外す、の順に行う。
+旧プラグインは、review-kit へ案内するだけのプラグインとして marketplace に残している。今までどおり `/pr-review` などで呼ぶと、review-kit が入っていればそちらに引き継ぎ、入っていなければ入れ方を案内する。pr-bot-watcher の cron のタグ (`[pr-bot-watcher-cron]`) は旧プラグインと同じなので、旧プラグインで登録した監視も `/review-kit:pr-bot-watcher stop` で止められる。
+
+移行は `/plugin marketplace update kuu13580-marketplace` → `/plugin install review-kit@kuu13580-marketplace` → `/review-kit:pr-review` などで動くことを確かめる → `/plugin uninstall pr-review@kuu13580-marketplace` などで旧プラグインを外す、の順に行う。
