@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - セッション ID → キーの対応は `~/.claude/contexts/.sessions/<セッションID>` に置く。フックは入力の `session_id`、スキルは `CLAUDE_CODE_SESSION_ID` で引く
   - 優先順は worktree の明示キー → ブランチ名 → セッションに紐づいたキー → 自動キー
 - **`set-key.sh` は default branch・detached HEAD・git 外では、checkout ではなくセッションにキーを紐づける。**checkout に保存すると、同じ checkout の次の作業や同時に動く別セッションが同じ記録に書き込んでいた。新しいセッションで既存のキーに付け直すときも同じ手順を使う
-  - 自動キーに書いた記録は、名前を付けたキーへ移す
+  - 自動キーに書いた記録は、名前を付けたキーへ移す。同時に同じ名前が作られたときと、紐づけの保存に失敗したときは移動を戻す
   - default branch でこの worktree の明示キー (v0.7.0 までに保存したもの) があると、セッションより優先されるため、外すよう案内して失敗する
   - セッション ID が取れない環境 (Antigravity など) では従来どおり worktree に保存する
 - **ブランチ上で `set-key.sh` で設定したキーは、そのブランチでだけ使う** (`prepare-context.keyBranch`)。マージ後に同じ checkout で `main` に戻ったとき、次の作業が同じ記録に書き込んでいた。`keyBranch` の無い既存のキーはこれまでどおりどのブランチでも使う

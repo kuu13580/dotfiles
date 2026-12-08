@@ -162,7 +162,7 @@ flowchart TD
 
 ブランチ名は `/` と空白を `-` に畳む。default branch は `main` / `master` / `develop` / `origin/HEAD` の指す先。
 
-明示キーをブランチ名より先に見るのは、**タスク途中でブランチを切っても記録が孤立しない**ようにするため。記録を書いてからブランチを切ったら、`set-key.sh` で直前のキーを設定して引き継ぐ。セッションに紐づいた記録があるのにブランチ名のキーに記録が無いときは、`SessionStart` が引き継ぎを案内する。
+明示キーをブランチ名より先に見るのは、**タスク途中でブランチを切っても記録が孤立しない**ようにするため。記録を書いてからブランチを切ったら、`set-key.sh` で直前のキーを設定して引き継ぐ。セッションに紐づいた記録があるのにブランチ名のキーに記録が無いときは、`SessionStart` が引き継ぎを案内する (git 外の記録のようにリポジトリが違うときは、`set-key.sh` では引き継げないので記録を移すよう案内する)。
 
 `set-key.sh` はキーと一緒に worktree の ID (`prepare-context.keyOwner`、main は `.`、linked は `worktrees/<id>`) と設定したブランチ (`prepare-context.keyBranch`) を保存し、`resolve-key.sh` は ID が一致しないキーと、設定したブランチから離れたキーを無視する。**`git worktree add` は実行元の `config.worktree` を新 worktree へ複製する**ため、紐付けが無いと明示キーのある worktree から切った worktree がすべて同じ記録に書き込む。ブランチと紐づけるのは、マージ後に同じ checkout で `main` に戻ったとき、次の作業が同じ記録に書き込まないようにするため (`keyBranch` の無い v0.7.0 までのキーはどのブランチでも使う)。ID が無いキー (v0.3.x 以前の設定) も複製と区別できないので無視し、フックが `set-key.sh` での付け直しを案内する。
 

@@ -33,9 +33,16 @@ fi
 if [ ! -f "$RECORD" ]; then
   printf 'prepare-context: `%s` の引き継ぎ記録はまだありません。\n' "$KEY"
   # ブランチを切ったあと set-key.sh で引き継ぎ忘れた記録を知らせる
-  bound=$(pc_session_key) && [ "$bound" != "$KEY" ] && [ -f "$PC_CONTEXTS/$bound/CONTEXT.md" ] \
-    && printf 'prepare-context: このセッションは `%s` に記録があります。同じ作業なら `%s/scripts/set-key.sh %s` で引き継いでください。\n' \
-      "$bound" "$CLAUDE_PLUGIN_ROOT" "${bound#*/}"
+  if bound=$(pc_session_key) && [ "$bound" != "$KEY" ] && [ -f "$PC_CONTEXTS/$bound/CONTEXT.md" ]; then
+    # set-key.sh は今のリポジトリ名を付けるため、リポジトリが違う記録 (git 外など) は移すよう案内する
+    if [ "${bound%%/*}" = "${KEY%%/*}" ]; then
+      printf 'prepare-context: このセッションは `%s` に記録があります。同じ作業なら `%s/scripts/set-key.sh %s` で引き継いでください。\n' \
+        "$bound" "$CLAUDE_PLUGIN_ROOT" "${bound#*/}"
+    else
+      printf 'prepare-context: このセッションは `%s` に記録があります。同じ作業なら `%s` の中身を `%s` へ移して引き継いでください。\n' \
+        "$bound" "$PC_CONTEXTS/$bound" "$DIR"
+    fi
+  fi
   printf '%s\n' "$WHEN"
   exit 0
 fi

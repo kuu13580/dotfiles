@@ -23,16 +23,23 @@ if pc_branchless && sid=$(pc_session_id); then
     exit 1
   fi
   target="$(pc_repo)/$(pc_sanitize "$1")"
+  dest="$PC_CONTEXTS/$target"
   # 自動キーに書いた記録は、名前を付けたキーへ移す (移さないと以後どこからも読まれない)
   auto="$PC_CONTEXTS/$(pc_session_key || true)"
-  if [ "${auto%/session-"$sid"}" != "$auto" ] && [ -d "$auto" ] && [ "$auto" != "$PC_CONTEXTS/$target" ]; then
-    if [ -e "$PC_CONTEXTS/$target" ]; then
-      echo "set-key.sh: 自動キーの記録 $auto は $target に既に記録があるため移していません。要る内容は手で移してください" >&2
-    else
-      mkdir -p "$(dirname "$PC_CONTEXTS/$target")" && mv "$auto" "$PC_CONTEXTS/$target"
+  moved=""
+  if [ "${auto%/session-"$sid"}" != "$auto" ] && [ -d "$auto" ] && [ "$auto" != "$dest" ]; then
+    if [ ! -e "$dest" ]; then
+      mkdir -p "$(dirname "$dest")" && mv "$auto" "$dest" && moved=1
+      # 別セッションが同時に同じ名前を作っていると、mv は記録をその中へ入れるため戻す
+      if [ -d "$dest/${auto##*/}" ]; then mv "$dest/${auto##*/}" "$auto"; moved=""; fi
     fi
+    [ -n "$moved" ] || echo "set-key.sh: 自動キーの記録 $auto は $target に既に記録があるため移していません。要る内容は手で移してください" >&2
   fi
-  pc_bind_session "$target" || { echo "set-key.sh: $PC_SESSIONS/$sid に書けません" >&2; exit 1; }
+  if ! pc_bind_session "$target"; then
+    [ -z "$moved" ] || mv "$dest" "$auto"
+    echo "set-key.sh: $PC_SESSIONS/$sid に書けません" >&2
+    exit 1
+  fi
 elif in_git; then
   # 無効のまま --worktree に書くと全 worktree 共有の .git/config に入る
   [ "$(git config --get extensions.worktreeConfig)" = "true" ] || git config extensions.worktreeConfig true
