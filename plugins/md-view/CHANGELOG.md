@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-09
+
+### Changed
+
+- 版番号を 1.x.x にした (0.x の版に意味が無いため)。機能の変更は無い
+
 ## [0.3.0] - 2026-12-03
 
 ### Changed
