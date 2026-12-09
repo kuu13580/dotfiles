@@ -132,6 +132,6 @@ review-kit/
 
 `pr-review` (v0.7.0)・`check-review-validity` (v1.0.1)・`pr-bot-watcher` (v0.3.0) はこのプラグインに移した。移した時点での変更点は [CHANGELOG.md](CHANGELOG.md)。
 
-旧プラグインは、review-kit へ案内するだけのプラグインとして marketplace に残している。今までどおり `/pr-review` などで呼ぶと、review-kit が入っていればそちらに引き継ぎ、入っていなければ入れ方を案内する。pr-bot-watcher の cron のタグ (`[pr-bot-watcher-cron]`) は旧プラグインと同じなので、旧プラグインで登録した監視も `/review-kit:pr-bot-watcher stop` で止められる。
+旧プラグインは、review-kit へ案内するだけのプラグインとして marketplace に残している。今までどおり `/pr-review` などで呼ぶと、review-kit が入っていればそちらに引き継ぎ、入っていなければ入れ方を案内する。旧 pr-bot-watcher だけは `/review-kit:pr-bot-watcher` を案内して終わり、監視は始めない。pr-bot-watcher の cron のタグ (`[pr-bot-watcher-cron]`) は旧プラグインと同じなので、旧プラグインで登録した監視も `/review-kit:pr-bot-watcher stop` で止められる。
 
 移行は `/plugin marketplace update kuu13580-marketplace` → `/plugin install review-kit@kuu13580-marketplace` → `/review-kit:pr-review` などで動くことを確かめる → `/plugin uninstall pr-review@kuu13580-marketplace` などで旧プラグインを外す、の順に行う。

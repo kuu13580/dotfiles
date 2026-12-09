@@ -16,7 +16,7 @@
 
 ### review-kit (v0.2.0)
 
-Claude が行うすべてのレビューで共有する原則 (3軸の観点・確度3段の検証・3軸の議論で直すかを決める) と、それを使う4スキル。self-review (実装の区切りで自分の差分を見直して直す) / review-response (自分の PR に来た指摘を検証して直し、返信案 → 承認後に push・返信・再レビュー依頼) / pr-review (他人の PR のレビューと修正確認) / check-review-validity (submit 前の下書きレビューの検証)。4つとも自然文で呼べ、冒頭で GitHub の状態を見て合うスキルへの切り替えを提案する。ほかに、bot の未対応の指摘を3分間隔で監視して review-response に引き渡す pr-bot-watcher (`/review-kit:pr-bot-watcher [<PR番号> | stop]`) がある。旧 pr-review・check-review-validity・pr-bot-watcher プラグインは廃止した (移行期間中で、呼ぶと review-kit に引き継ぐ。[deprecated/README.md](deprecated/README.md))。
+Claude が行うすべてのレビューで共有する原則 (3軸の観点・確度3段の検証・3軸の議論で直すかを決める) と、それを使う4スキル。self-review (実装の区切りで自分の差分を見直して直す) / review-response (自分の PR に来た指摘を検証して直し、返信案 → 承認後に push・返信・再レビュー依頼) / pr-review (他人の PR のレビューと修正確認) / check-review-validity (submit 前の下書きレビューの検証)。4つとも自然文で呼べ、冒頭で GitHub の状態を見て合うスキルへの切り替えを提案する。ほかに、bot の未対応の指摘を3分間隔で監視して review-response に引き渡す pr-bot-watcher (`/review-kit:pr-bot-watcher [<PR番号> | stop]`) がある。旧 pr-review・check-review-validity・pr-bot-watcher プラグインは廃止した (移行期間中。pr-review・check-review-validity は呼ぶと review-kit に引き継ぐ。pr-bot-watcher は `/review-kit:pr-bot-watcher` を案内するだけで監視は始めないので、登録し直す。[deprecated/README.md](deprecated/README.md))。
 → [review-kit/README.md](review-kit/README.md)
 
 ### explain-change (v1.1.1)
