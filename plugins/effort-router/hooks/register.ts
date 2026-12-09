@@ -94,8 +94,12 @@ export const register: Register = (on, options) => {
     }
     if (arg === 'on' || arg === 'off') {
       isOn = arg === 'on'
-      // Turns run while off are not recorded, so the one before them is stale.
-      if (!isOn) await update($, prevTurn, () => null)
+      // Turns run while off are not recorded, so the one before them is stale,
+      // and a /effort meant for the next turn is spent by them.
+      if (!isOn) {
+        manualNext = false
+        await update($, prevTurn, () => null)
+      }
       await $.store.set(MODE_KEY, arg)
       $.ui.status(off() ?? 'on, waiting for the next prompt')
     } else if (arg !== '') {
@@ -178,11 +182,17 @@ export const register: Register = (on, options) => {
     if (turn) {
       turns.delete(e.turnId)
       if (current === e.turnId) current = undefined
-      // A turn stopped before its first request leaves the one before it to carry on from.
-      if (turn.steps > 0) {
+      // A turn stopped before its first request leaves the one before it to
+      // carry on from. Turned off mid-turn, it is stale like the turns after it.
+      if (turn.steps > 0 && routing()) {
         const final = optionsOf(e.answer)
-        const options = final.length > 0 ? final : (turn.offer ?? [])
-        await update($, prevTurn, () => ({ level: turn.applied, request: head(turn.request), answerTail: tail(e.answer), options }))
+        const offered = final.length > 0 ? final : (turn.offer ?? [])
+        // A notice is not the person's request: theirs and the options before
+        // it stay for a reply to them, unless the notice's answer offers new ones.
+        const kept = turn.notice === null ? null : await read($, prevTurn)
+        const request = kept?.request ?? head(turn.request)
+        const options = offered.length > 0 || kept === null ? offered : kept.options
+        await update($, prevTurn, () => ({ level: turn.applied, request, answerTail: tail(e.answer), options }))
       }
       const entry: LogEntry = {
         at: await $.clock.now(),

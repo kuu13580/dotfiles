@@ -144,7 +144,8 @@ export function optionsOf(answer: string): Option[] {
 export function compact(text: string): string {
   return text
     .replace(/\r\n?/g, '\n')
-    .replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang: string, body: string) => {
+    .replace(/^[ \t]*(`{3,}|~{3,})[ \t]*([^\n]*)\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm, (_, _fence: string, info: string, body: string) => {
+      const lang = info.split(/\s/)[0] ?? ''
       const lines = body.split('\n').filter(Boolean).length
       return `[code${lang ? `: ${lang}` : ''} ${lines} lines]`
     })
