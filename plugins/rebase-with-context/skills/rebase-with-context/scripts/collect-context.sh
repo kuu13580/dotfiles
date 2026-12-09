@@ -27,11 +27,12 @@ mkdir -p "$CACHE" 2>/dev/null || CACHE=$(mktemp -d)
 # 作業ツリーのマーカーから各 hunk の位置と、HEAD 側の内容が HEAD のファイルの何行目にあたるかを出す
 #   出力: marker_start marker_end head_start head_end (head_end < head_start は HEAD 側が空)
 hunks_of() {
+  # macOS 12 以前の awk は {7} の回数指定を解さないため、マーカーは書き下す
   awk '
-    st == 0 && /^<{7}( |$)/ { st = 1; ms = NR; hs = h + 1; next }
-    st == 1 && /^\|{7}( |$)/ { st = 2; next }
-    (st == 1 || st == 2) && /^={7}$/ { st = 3; he = h; next }
-    st == 3 && /^>{7}( |$)/ { print ms, NR, hs, he; st = 0; next }
+    st == 0 && /^<<<<<<<( |$)/ { st = 1; ms = NR; hs = h + 1; next }
+    st == 1 && /^[|][|][|][|][|][|][|]( |$)/ { st = 2; next }
+    (st == 1 || st == 2) && /^=======$/ { st = 3; he = h; next }
+    st == 3 && /^>>>>>>>( |$)/ { print ms, NR, hs, he; st = 0; next }
     st == 0 || st == 1 { h++ }
   ' "$1"
 }
