@@ -8,7 +8,10 @@ argument-hint: "[<PR番号> | <PR URL>]"
 
 自分の PR に来た指摘を **検証する → 3軸で議論する → 直す → 返信案を出す → 承認後に push・返信・再レビュー依頼** の順で回す。洗い出しはしない (指摘はもう来ている)。判断の基準は `${CLAUDE_PLUGIN_ROOT}/references/principles.md` (以下「原則」)。`${CLAUDE_PLUGIN_ROOT}` が未設定のときは、このスキル専用のスクリプトは base directory 直下の `scripts/`、プラグイン共通のものは base directory から `../../references/` と `../../scripts/` を使う。
 
-ユーザーの CLAUDE.md に修正・返信・確認の仕方のルールがあれば、そちらを優先する。
+ユーザーの CLAUDE.md に修正・返信・確認の仕方のルールがあれば、既定の手順よりそちらを優先する。
+
+**ユーザーの好み** (review-kit の設定 `preferences`。`/plugin configure` で書く): 「${user_config.preferences}」
+空のときと、変数のまま置き換わっていないときは未設定として扱う。このスキルの操作に当てはまる好みだけを、既定の手順と CLAUDE.md のルールより優先して使う (review-kit 用に書いた、より具体的な指定のため)。好みでも変えないもの: 人に届く操作 (人への返信・レビューの submit・Approve・人のスレッドの Resolve) は承認を得てから行う。このスキルが書き込まないと定めている操作 (読み取り専用、working tree に残す など) は変えない。
 
 ## Step 1: 合うスキルか確かめる
 

@@ -29,7 +29,8 @@ link_config() {
     echo "✅ $(basename "$dst") をリンクしました"
 }
 
-# plugins/*/skills/* を dst_dir/<スキル名> にリンクする
+# plugins/*/skills/* を dst_dir/<スキル名> にリンクする (plugins/deprecated/<name>/skills/* は階層が深いので対象外)。
+# plugins/ を指すリンクのうち対象外になったもの (廃止・削除・改名) は消す
 link_plugin_skills() {
     local dotfiles_dir="$1"
     local dst_dir="$2"
@@ -47,5 +48,20 @@ link_plugin_skills() {
     local name
     for name in "${!skills[@]}"; do
         link_config "${skills[$name]}" "$dst_dir/$name"
+    done
+
+    local link
+    local physical_dir
+    physical_dir=$(cd "$dotfiles_dir" && pwd -P)
+    for link in "$dst_dir"/*; do
+        [ -L "$link" ] || continue
+        name=$(basename "$link")
+        [ -n "${skills[$name]:-}" ] && continue
+        case "$(readlink "$link")" in
+            "$dotfiles_dir"/plugins/* | "$physical_dir"/plugins/*)
+                rm "$link"
+                echo "🧹 対象外になった $name のリンクを外しました"
+                ;;
+        esac
     done
 }

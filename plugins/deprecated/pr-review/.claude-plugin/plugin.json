@@ -1,0 +1,9 @@
+{
+  "name": "pr-review",
+  "displayName": "pr-review (deprecated)",
+  "description": "(deprecated) pr-review は review-kit プラグインに移設した。このプラグインは review-kit の pr-review に引き継ぐか、review-kit の導入を案内するだけ。",
+  "version": "0.8.1",
+  "author": {
+    "name": "kuu13580"
+  }
+}

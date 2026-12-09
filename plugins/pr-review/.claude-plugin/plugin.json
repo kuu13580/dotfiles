@@ -1,8 +1,0 @@
-{
-  "name": "pr-review",
-  "description": "pr-review は review-kit プラグインに移設した。このプラグインは review-kit の pr-review に引き継ぐか、review-kit の導入を案内するだけ。",
-  "version": "0.8.0",
-  "author": {
-    "name": "kuu13580"
-  }
-}

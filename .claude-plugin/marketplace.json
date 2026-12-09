@@ -3,6 +3,10 @@
   "owner": {
     "name": "kuu13580"
   },
+  "renames": {
+    "html-output-generator": null,
+    "wt-manager": null
+  },
   "plugins": [
     {
       "name": "sparkline-statusline",
@@ -11,8 +15,9 @@
     },
     {
       "name": "pr-bot-watcher",
-      "source": "./plugins/pr-bot-watcher",
-      "description": "GitHub PRのbotレビューコメント(Copilot/Claude/Gemini等)を3分間隔で監視し、検出時点でcronを自己削除して review-kit の review-response に対応を引き渡す"
+      "displayName": "pr-bot-watcher (deprecated)",
+      "source": "./plugins/deprecated/pr-bot-watcher",
+      "description": "(deprecated) pr-bot-watcher は review-kit に移設済み。/pr-bot-watcher で呼ばれたときに /review-kit:pr-bot-watcher を案内し、stop のときは監視を止める"
     },
     {
       "name": "web-search",
@@ -22,17 +27,19 @@
     {
       "name": "review-kit",
       "source": "./plugins/review-kit",
-      "description": "すべてのレビューで共有する原則 (3軸の観点・確度3段の検証・3軸の議論で直すかを決める) と4スキル。self-review (自分の差分を直す) / review-response (自分の PR に来た指摘への対応と返信) / pr-review (他人の PR のレビューと修正確認) / check-review-validity (submit 前の下書きレビューの検証)。冒頭で GitHub の状態を見て合うスキルを提案する"
+      "description": "すべてのレビューで共有する原則 (3軸の観点・確度3段の検証・3軸の議論で直すかを決める) と4スキル。self-review (自分の差分を直す) / review-response (自分の PR に来た指摘への対応と返信) / pr-review (他人の PR のレビューと修正確認) / check-review-validity (submit 前の下書きレビューの検証)。冒頭で GitHub の状態を見て合うスキルを提案する。ほかに bot の指摘を3分間隔で監視して review-response に引き渡す pr-bot-watcher"
     },
     {
       "name": "pr-review",
-      "source": "./plugins/pr-review",
-      "description": "pr-review は review-kit に移設済み。/pr-review で呼ばれたときに review-kit の pr-review へ引き継ぐか、review-kit の導入を案内する"
+      "displayName": "pr-review (deprecated)",
+      "source": "./plugins/deprecated/pr-review",
+      "description": "(deprecated) pr-review は review-kit に移設済み。/pr-review で呼ばれたときに review-kit の pr-review へ引き継ぐか、review-kit の導入を案内する"
     },
     {
       "name": "check-review-validity",
-      "source": "./plugins/check-review-validity",
-      "description": "check-review-validity は review-kit に移設済み。/check-review-validity で呼ばれたときに review-kit の check-review-validity へ引き継ぐか、review-kit の導入を案内する"
+      "displayName": "check-review-validity (deprecated)",
+      "source": "./plugins/deprecated/check-review-validity",
+      "description": "(deprecated) check-review-validity は review-kit に移設済み。/check-review-validity で呼ばれたときに review-kit の check-review-validity へ引き継ぐか、review-kit の導入を案内する"
     },
     {
       "name": "explain-change",

@@ -1,6 +1,8 @@
 # check-review-validity
 
-check-review-validity は [review-kit](../review-kit/README.md) プラグインに移した。このプラグインは、今までどおり `/check-review-validity` で呼ばれたときに review-kit へ案内するためだけに残している。
+> **DEPRECATED (2026-11-18)**: review-kit に移設済み。移行期間のため marketplace に残している。
+
+check-review-validity は [review-kit](../../review-kit/README.md) プラグインに移した。このプラグインは、今までどおり `/check-review-validity` で呼ばれたときに review-kit へ案内するためだけに残している。
 
 ## 呼んだときの動き
 
@@ -18,4 +20,4 @@ check-review-validity は [review-kit](../review-kit/README.md) プラグイン�
 /plugin uninstall check-review-validity@kuu13580-marketplace
 ```
 
-check-review-validity の機能と移設時の変更点は [review-kit の README](../review-kit/README.md) と [CHANGELOG](../review-kit/CHANGELOG.md) を参照。
+check-review-validity の機能と移設時の変更点は [review-kit の README](../../review-kit/README.md) と [CHANGELOG](../../review-kit/CHANGELOG.md) を参照。

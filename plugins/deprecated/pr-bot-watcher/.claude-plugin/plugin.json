@@ -1,0 +1,7 @@
+{
+  "name": "pr-bot-watcher",
+  "displayName": "pr-bot-watcher (deprecated)",
+  "description": "(deprecated) pr-bot-watcher は review-kit プラグインに移設した。このプラグインは review-kit のコマンドを案内し、stop のときだけ監視を止める。",
+  "version": "0.4.0",
+  "author": { "name": "kuu13580" }
+}

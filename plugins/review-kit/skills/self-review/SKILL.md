@@ -8,6 +8,9 @@ argument-hint: "[<PR番号> | <PR URL>] [low | medium | high | xhigh | max] [bra
 
 自分の差分を **洗い出す → 検証する → 3軸で議論する → 直す → 報告する** の順で回す。判断の基準はすべて `${CLAUDE_PLUGIN_ROOT}/references/principles.md` にある (以下「原則」)。`${CLAUDE_PLUGIN_ROOT}` が未設定のときは、このスキルの base directory から `../../references/` と `../../scripts/` を使う。
 
+**ユーザーの好み** (review-kit の設定 `preferences`。`/plugin configure` で書く): 「${user_config.preferences}」
+空のときと、変数のまま置き換わっていないときは未設定として扱う。このスキルの操作に当てはまる好みだけを、既定の手順と CLAUDE.md のルールより優先して使う (review-kit 用に書いた、より具体的な指定のため)。好みでも変えないもの: 人に届く操作 (人への返信・レビューの submit・Approve・人のスレッドの Resolve) は承認を得てから行う。このスキルが書き込まないと定めている操作 (読み取り専用、working tree に残す など) は変えない。
+
 ## 引数
 
 | トークン | 意味 |

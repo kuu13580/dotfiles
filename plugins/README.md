@@ -9,25 +9,15 @@
 スパークラインゲージでコンテキスト使用率・レートリミット (5h / 7d、7d は使用ペース付き)・prompt cache を Claude Code のステータスラインに表示する。Desktop app では同梱の mod がプロンプト上の band に同じ形式で表示する。PR 番号は Claude Code 標準の footer PR バッジが担当 (clickable にならない端末は `FORCE_HYPERLINK=1 claude` で起動)。
 → [sparkline-statusline/README.md](sparkline-statusline/README.md)
 
-### pr-bot-watcher (v0.3.0)
-
-GitHub PR の bot レビューコメント (Copilot / Claude / Gemini 等) を3分間隔で監視し、検出時点で cron を自己削除して review-kit の review-response に対応を引き渡すワンショット型ウォッチャー。`/pr-bot-watcher [<PR番号> | stop]`。
-→ [pr-bot-watcher/README.md](pr-bot-watcher/README.md)
-
 ### web-search (v0.1.1)
 
 揺らぐ事実 (ライブラリのバージョン、料金、リリース、最新動向など) が話題になったら、内部知識で即答せず WebSearch / WebFetch で一次情報を取りに行ってから回答させる skill。
 → [web-search/README.md](web-search/README.md)
 
-### review-kit (v0.1.3)
+### review-kit (v0.2.0)
 
-Claude が行うすべてのレビューで共有する原則 (3軸の観点・確度3段の検証・3軸の議論で直すかを決める) と、それを使う4スキル。self-review (実装の区切りで自分の差分を見直して直す) / review-response (自分の PR に来た指摘を検証して直し、返信案 → 承認後に push・返信・再レビュー依頼) / pr-review (他人の PR のレビューと修正確認) / check-review-validity (submit 前の下書きレビューの検証)。4つとも自然文で呼べ、冒頭で GitHub の状態を見て合うスキルへの切り替えを提案する。
+Claude が行うすべてのレビューで共有する原則 (3軸の観点・確度3段の検証・3軸の議論で直すかを決める) と、それを使う4スキル。self-review (実装の区切りで自分の差分を見直して直す) / review-response (自分の PR に来た指摘を検証して直し、返信案 → 承認後に push・返信・再レビュー依頼) / pr-review (他人の PR のレビューと修正確認) / check-review-validity (submit 前の下書きレビューの検証)。4つとも自然文で呼べ、冒頭で GitHub の状態を見て合うスキルへの切り替えを提案する。ほかに、bot の未対応の指摘を3分間隔で監視して review-response に引き渡す pr-bot-watcher (`/review-kit:pr-bot-watcher [<PR番号> | stop]`) がある。旧 pr-review・check-review-validity・pr-bot-watcher プラグインは廃止した (移行期間中。pr-review・check-review-validity は呼ぶと review-kit に引き継ぐ。pr-bot-watcher は `/review-kit:pr-bot-watcher` を案内するだけで監視は始めないので、登録し直す。[deprecated/README.md](deprecated/README.md))。
 → [review-kit/README.md](review-kit/README.md)
-
-### pr-review (v0.8.0) / check-review-validity (v2.0.0)
-
-review-kit に移設済み。今までどおり `/pr-review`・`/check-review-validity` で呼ぶと、review-kit が入っていればそちらに引き継ぎ、入っていなければ review-kit の入れ方を案内する。
-→ [pr-review/README.md](pr-review/README.md) / [check-review-validity/README.md](check-review-validity/README.md)
 
 ### explain-change (v1.1.1)
 
@@ -88,4 +78,4 @@ rebase のコンフリクトを、base 側で該当行を変更した PR と自�
 ---
 
 新しいプラグインを追加したら、この一覧と `.claude-plugin/marketplace.json` に追記する。
-廃止するプラグインは削除せず `deprecated/` に退避する → [deprecated/README.md](deprecated/README.md)
+廃止するプラグインは削除せず `deprecated/` に移し、移行期間は marketplace に `(deprecated)` として残す → [deprecated/README.md](deprecated/README.md)
