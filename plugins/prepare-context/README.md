@@ -244,7 +244,7 @@ flowchart LR
 
 ## compact 前の記録 (PreCompact)
 
-未反映の作業があるときだけ、会話を丸ごと引き継いだ分身に記録させる。compact は分身が終わるまで待たせる (hook の timeout 600 秒、分身は 540 秒で打ち切り。`PREPARE_CONTEXT_FORK_TIMEOUT` で変えられるが 570 秒が上限)。待つ間はスピナーに `statusMessage` を出す。`timeout` コマンドが無い環境 (macOS 標準) では `gtimeout` を使い、それも無ければ打ち切らない。
+未反映の作業があるときだけ、会話を丸ごと引き継いだ分身に記録させる。compact は分身が終わるまで待たせる (hook の timeout 600 秒、分身は 540 秒で打ち切り。`PREPARE_CONTEXT_FORK_TIMEOUT` で変えられるが 570 秒が上限)。待つ間はスピナーに `statusMessage` を出す。`timeout` コマンドが無い環境 (macOS 標準) では `gtimeout` を使い、それも無ければ bash で打ち切る。
 
 ```bash
 claude -p --resume <session_id> --fork-session --no-session-persistence \
