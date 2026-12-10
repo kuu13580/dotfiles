@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-09
+
+### Fixed
+
+- ターン合間の `/effort` のあと `/effort-router off` → on と戻すと、off の間のターンで使い切ったはずの手動指定が次のターンにも効き、判定を飛ばしていた。off に切り替えたときに手動指定も消す
+- ターンの途中で off にすると、そのターンの完了時に前ターンの文脈が保存され直し、on に戻した後の判定に古い依頼・回答・選択肢が渡っていた。ルーティングが止まっている間は保存しない
+- 通知だけのターン (タスクの完了通知など) が前ターンの依頼と選択肢を上書きし、続く「2で」のような返事を元の作業で判定できなかった。通知のターンでは直前の依頼と選択肢を引き継ぎ、通知への回答が新しい選択肢を出したときだけ置き換える
+- 判定に渡す依頼のコードを行数の印に置き換える処理が、`~~~` のフェンス、4つ以上のバッククォートのフェンス、`c++` や `ts title="…"` のような情報文字列を認識せず、コードの本文を Haiku に送っていた
+
 ## [1.0.0] - 2026-12-04
 
 ### Added

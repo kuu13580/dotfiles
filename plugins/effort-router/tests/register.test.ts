@@ -167,6 +167,39 @@ describe('effort-router', () => {
     expect(seen.inputs[1]).not.toContain('\n[prev_request] ')
   })
 
+  test('off spends a /effort typed before it', async ($, on) => {
+    const seen = world(on, ['medium', 'low'])
+    await turn($, LONG)
+    await effort($, 'high')
+    await run($, 'off')
+    await turn($, LONG, { effort: 'high' })
+    await run($, 'on')
+    await turn($, LONG, { effort: 'high' })
+    expect(seen.sent).toEqual(['medium', 'high', 'low'])
+  })
+
+  test('a turn turned off midway is not kept for after on', async ($, on) => {
+    const seen = world(on, ['xhigh', 'medium'])
+    await turn($, LONG, { answer: '1. コミットして終了\n2. 全体を再設計する', between: () => run($, 'off') })
+    await turn($, 'ほかの作業')
+    await run($, 'on')
+    await turn($, '2で')
+    expect(seen.inputs[1]).not.toContain('\n[prev_request] ')
+  })
+
+  test('a notice keeps the request and options before it unless it offers new ones', async ($, on) => {
+    const seen = world(on, ['xhigh', 'medium', 'low'])
+    await turn($, LONG, { answer: '設計しました。\n1. コミットして終了\n2. 全体を再設計する' })
+    await turn($, NOTICE, { answer: 'テストが通りました。' })
+    await turn($, '2で')
+    expect(seen.inputs[1]).toContain(`[prev_request] ${LONG}`)
+    expect(seen.inputs[1]).toContain('[prev_answer_tail] テストが通りました。')
+    expect(seen.inputs[1]).toContain('[prev_options] 1: コミットして終了 | 2: 全体を再設計する')
+    await turn($, NOTICE, { answer: '失敗しました。\n1. 直す\n2. 無視する' })
+    await turn($, '1で')
+    expect(seen.inputs[2]).toContain('[prev_options] 1: 直す | 2: 無視する')
+  })
+
   test('/effort typed while the judgment runs holds for this turn', async ($, on) => {
     const seen = world(on, [
       async () => {

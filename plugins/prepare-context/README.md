@@ -207,7 +207,7 @@ default branch の checkout に v0.7.0 までの `set-key.sh` で保存した明
 
 ## 未反映の判定
 
-`Stop` と `PreCompact` は同じ判定を使う。判定は LLM を使わずコマンドだけで行い、材料は会話のツール使用と記録済みの時刻 (`CONTEXT.md`・`topics/*.md`・`CONTEXT.archive.md`・残す事実なしの印 `.checked` の mtime のうち最も新しいもの)。
+`Stop` と `PreCompact` は同じ判定を使う。判定は LLM を使わずコマンドだけで行い、材料は会話のツール使用と記録済みの時刻 (`CONTEXT.md`・`topics/*.md`・`CONTEXT.archive.md`・残す事実なしの印 `.checked` の mtime のうち最も新しいもの。小数秒まで比べる)。
 
 ```mermaid
 flowchart LR
@@ -244,7 +244,7 @@ flowchart LR
 
 ## compact 前の記録 (PreCompact)
 
-未反映の作業があるときだけ、会話を丸ごと引き継いだ分身に記録させる。compact は分身が終わるまで待たせる (hook の timeout 600 秒、分身は 540 秒で打ち切り。`PREPARE_CONTEXT_FORK_TIMEOUT` で変えられるが 570 秒が上限)。待つ間はスピナーに `statusMessage` を出す。`timeout` コマンドが無い環境 (macOS 標準) では `gtimeout` を使い、それも無ければ打ち切らない。
+未反映の作業があるときだけ、会話を丸ごと引き継いだ分身に記録させる。compact は分身が終わるまで待たせる (hook の timeout 600 秒、分身は 540 秒で打ち切り。`PREPARE_CONTEXT_FORK_TIMEOUT` で変えられるが 570 秒が上限)。待つ間はスピナーに `statusMessage` を出す。`timeout` コマンドが無い環境 (macOS 標準) では `gtimeout` を使い、それも無ければ bash で打ち切る。
 
 ```bash
 claude -p --resume <session_id> --fork-session --no-session-persistence \
@@ -270,7 +270,7 @@ claude -p --resume <session_id> --fork-session --no-session-persistence \
 | 残す事実なし | `compact 前に分身が記録を確認しました。更新なし (N 秒)`。`.checked` を touch する | 進む |
 | 分身の失敗・タイムアウト・権限で拒否された操作がある | `compact 前の自動記録に失敗しました (理由)。compact 後に /prepare-context で追記してください`。何も書き戻さない | 進む |
 | 書き戻しの失敗 | 同上。理由に分身の結果を残した作業用コピーのパスを出す (一時ファイルに写してから rename するので、記録が途中まで書かれることはない) | 進む |
-| 分身が記録を変え、その実行中に索引・詳細・archive のどれかが別に更新された | `分身の実行中に <ファイル名> が別に更新されたため、分身の結果はどのファイルにも書き戻しませんでした。compact 後に /prepare-context で追記してください`。どのファイルも書き戻さない (一部だけだと、索引から詳細や archive へ移した内容がどこにも残らないことがある)。比較は起動時の写しとの内容で行う | 進む |
+| 分身が記録を変え、その実行中に索引・詳細・archive のどれかが別に更新された | `分身の実行中に <ファイル名> が別に更新されたため、分身の結果はどのファイルにも書き戻しませんでした。compact 後に /prepare-context で追記してください`。どのファイルも書き戻さない (一部だけだと、索引から詳細や archive へ移した内容がどこにも残らないことがある)。比較は起動時の写しとの内容で行い、書き戻しの直前にもう一度確かめる | 進む |
 | キー未解決 (セッション ID が取れない) | `記録先のキーが決まらないため、compact 前の自動記録をしませんでした。compact 後に /prepare-context で記録してください` | 進む |
 | 反映済み | 無音 | 進む |
 
