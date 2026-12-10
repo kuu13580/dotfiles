@@ -21,6 +21,8 @@ rebase で最も高くつくのは、**文脈を知らずに片側を選び、�
 
 ## Step 1: 準備
 
+スクリプトが出すパスはリポジトリのルート基準。先に `cd "$(git rev-parse --show-toplevel)"` でルートへ移ってから進める (サブディレクトリのまま `git` を叩くとパスがずれる)。
+
 ```bash
 bash ${CLAUDE_PLUGIN_ROOT}/skills/rebase-with-context/scripts/prepare.sh $ARGUMENTS
 ```
@@ -50,10 +52,19 @@ bash ${CLAUDE_PLUGIN_ROOT}/skills/rebase-with-context/scripts/rebase-step.sh sta
 bash ${CLAUDE_PLUGIN_ROOT}/skills/rebase-with-context/scripts/rebase-step.sh adopt
 ```
 
-`unmerged_without_markers` のファイルは、rerere が過去の解消を当てたか、ユーザーが手で直して未 `git add` のもの。ファイルごとに AskUserQuestion で確認する:
+次のファイルは、rerere が過去の解消を当てたか、ユーザーが手で直したもの。どちらか見分けられないので、rerere の結果をユーザーの判断とみなさないよう、ファイルごとに AskUserQuestion で確認する。
 
-- **手で直したもの** → そのまま `git add`
-- **分析し直す** → `git checkout -m -- <file>` でマーカー付きに戻してから Step 2 へ
+- `unmerged_without_markers`: マーカーが無いのに未 `git add`
+- `resolved_in_index`: この停止で解消済みとして `git add` されたもの (`rerere.autoupdate` が当てた解消もここに入る。前回このスキルが自分で解消したファイルは除いてある)
+
+選択肢:
+
+- **手で直したもの** → そのまま (`unmerged_without_markers` なら `git add`)
+- **分析し直す** → `git checkout -m -- <file>` でマーカー付きに戻す
+
+確認が済んだら `rebase-step.sh status` を取り直して Step 2 へ (分析し直したファイルがあれば `conflict` になる)。
+
+`update_refs` が空でなければ、手で始めたときの `--update-refs` で、完了時にそのブランチも動くことを 1 行で伝える (todo に入っているため引き継いでも止められない)。
 
 前回「手で直す」で止めた続きなら、状態ファイルの判断記録はそのまま残っているので最終サマリに合流する。
 
@@ -64,8 +75,8 @@ bash ${CLAUDE_PLUGIN_ROOT}/skills/rebase-with-context/scripts/rebase-step.sh ado
 | status | 対応 |
 | --- | --- |
 | `conflict` | 下記の分析 → 解消 → `rebase-step.sh continue` |
-| `stopped` | 未解消ファイルの無い停止。再開直後 (ユーザーが手で直して `git add` 済み) なら `rebase-step.sh continue`。解消の結果コミットが空になった場合は `rebase-step.sh skip` (消えたコミットは finish が拾う)。それ以外は `git_output` を伝えて確認 |
-| `blocked` | continue 前の検査で止めた (未 `git add` / マーカー残存)。`reason` を直して再度 continue |
+| `stopped` | 未解消ファイルの無い停止。再開直後で、Step 1 の確認で解消済みのファイルを全部「手で直したもの」とされたなら `rebase-step.sh continue`。解消の結果コミットが空になった場合は `rebase-step.sh skip` (消えたコミットは finish が拾う)。それ以外は `git_output` を伝えて確認 |
+| `blocked` | continue 前の検査で止めた (未 `git add` / マーカー残存)。`reason` を直して再度 continue。マーカーに見える行がファイル本来の内容 (テストの fixture・7 文字の `=======` の下線など) なら消さずにユーザーに確認し、そのままでよいと言われたら `rebase-step.sh continue --allow-markers` |
 | `done` | Step 3 へ |
 
 ### 2-1. 文脈を集める
@@ -76,8 +87,9 @@ bash ${CLAUDE_PLUGIN_ROOT}/skills/rebase-with-context/scripts/collect-context.sh
 
 JSON の主なフィールド:
 
-- `files[].hunks[]`: `marker_lines` (作業ツリーのマーカー位置)、`head_lines` (HEAD 側の内容が HEAD のファイルの何行目か)、`head_commits` (その範囲を merge-base 以降に触ったコミット)
+- `files[].hunks[]`: `marker_lines` (作業ツリーのマーカー位置)、`head_lines` (HEAD 側の内容が HEAD のファイルの何行目か。HEAD 側が空なら `null` で、`head_gap_after` にその位置の直前の行)、`head_commits` (その範囲を merge-base 以降に触ったコミット。HEAD 側が空なら位置の前後 2 行)
 - `files[].head_commits`: マーカーが無いコンフリクト (modify/delete 等) のファイル単位の変更コミット
+- `omitted_commits` (hunk ごと・ファイル単位の両方にある): 件数で切って出していない古いコミットの数。1 以上なら、文脈で判断する前に残りを読む。hunk は `git log -s --format='%H %s' -L <開始>,<終了>:<path> <merge_base>..HEAD` (`head_lines` の範囲。`null` なら `head_gap_after` とその次の行)、ファイル単位は `git log --format='%H %s' <merge_base>..HEAD -- <path>`。判断に関わるコミットは `gh api repos/<github_repo>/commits/<sha>/pulls --jq '.[].number'` で PR を引いて `gh pr view` で読む。読めなければ要確認に倒す
 - `commits[sha].side`: `upstream` = base に入ったコミット / `own` = この rebase で先に適用した自分のコミット
 - `prs[n]`: 本文・closing issue・**コンフリクトしたファイルに付いた**レビュースレッド
 - `replay`: 適用中の自分のコミット。`own_pr`: 自分のブランチの PR
@@ -118,7 +130,7 @@ JSON の主なフィールド:
 | --- | --- |
 | modify/delete (`DU` / `UD`) | 削除側の PR・コミットに「移動」「廃止」の記述があれば移動先へ変更を移植 (文脈判断)。記述がなければ要確認 |
 | rename | git が追跡できていればそのまま。できていなければ modify/delete と同じ |
-| lockfile (`package-lock.json` 等) | base 側を採用し、自分側で追加した依存があれば再生成 (`npm install --package-lock-only` 等)。機械的解消 |
+| lockfile (`package-lock.json` 等) | base 側を採用し、解消後の manifest (`package.json` 等) に合わせて再生成する (`npm install --package-lock-only` 等。自分側の依存の追加・更新・削除がすべて反映される)。機械的解消。自分側の lockfile の変更に manifest から来ないもの (特定の依存だけ上げた等。`git show <replay.commit> -- <manifest> <lockfile>` で見比べる) があれば、再生成では失われるので要確認。再生成できない (オフライン・認証・コマンドが無い) ときも要確認 |
 | 自動生成ファイル | 生成元を解消してから再生成。再生成コマンドが分からなければ要確認 |
 | バイナリ | 常に要確認 |
 
@@ -135,7 +147,7 @@ JSON の主なフィールド:
 | 統合案 | **具体的な解消後のコード** (説明だけで選ばせない) |
 | 手で直す | 止めた後の手順 |
 
-- 「手で直す」→ そのコミットで止める。rebase は進行中のまま残し、「編集して `git add` したら再度 `/rebase-with-context` を実行してください」と伝えて終了する
+- 「手で直す」→ そのコミットで止める。`rebase-step.sh pause` で、ここまでに自分で解消したファイルを控えてから (再開時にユーザーへ聞き直さないため)、rebase は進行中のまま残し、「編集して `git add` したら再度 `/rebase-with-context` を実行してください」と伝えて終了する
 - Other で中断を指示された → `bash ${CLAUDE_PLUGIN_ROOT}/skills/rebase-with-context/scripts/rebase-step.sh abort` し、出力の `restore` を案内する
 
 ### 2-6. 解消して記録する
