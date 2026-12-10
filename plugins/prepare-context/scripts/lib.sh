@@ -27,17 +27,22 @@ pc_when() {
   printf '%s' "prepare-context: 区切り (設計が固まった・決定が変わった・調査が決着した・コミットした) ごとに ${RECORD} (索引) と同じ場所の topics/ (論点ごとの詳細) を更新する。基準は prepare-context スキルで、文脈にスキル本文が無いとき (初回・compact の後) だけスキルを読み、以後は同じ基準で直接更新する。記録は回答を書く前に済ませ、回答の末尾に記録の報告を付けない (最後のメッセージが本文でなくなるため)。"
 }
 
+# 小数秒まで出す。transcript の時刻はミリ秒を持ち、秒で切ると記録の直後 (同じ秒) の作業を反映済みと誤るため。
+# GNU は date の %N、BSD は stat の %Fm。どちらも取れなければ秒
 pc_mtime() {
-  if [ -f "$1" ]; then date -r "$1" +%s; else echo 0; fi
+  local t
+  [ -f "$1" ] || { echo 0; return; }
+  t=$(date -r "$1" +%s.%N 2>/dev/null)
+  case "$t" in '' | *[!0-9.]* | *.) t=$(stat -f %Fm "$1" 2>/dev/null) ;; esac
+  case "$t" in '' | *[!0-9.]* | *.) t=$(date -r "$1" +%s) ;; esac
+  printf '%s\n' "$t"
 }
 
-# 索引・詳細・archive・「残す事実なし」の印のうち最も新しいもの。これより新しい作業が未反映
+# 索引・詳細・archive・「残す事実なし」の印のうち最も新しいもの。これより新しい作業が未反映。
+# bash 3.2 の -nt は秒までしか比べないため、小数秒の値で比べる
 pc_recorded_at() {
-  local newest="$RECORD" f
-  for f in "$CHECKED" "$ARCHIVE" "$TOPICS"/*.md; do
-    [ -f "$f" ] && { [ ! -f "$newest" ] || [ "$f" -nt "$newest" ]; } && newest=$f
-  done
-  pc_mtime "$newest"
+  local f
+  for f in "$RECORD" "$CHECKED" "$ARCHIVE" "$TOPICS"/*.md; do pc_mtime "$f"; done | awk 'NR == 1 || $1 + 0 > m + 0 { m = $1 } END { print m }'
 }
 
 # 注入する索引の前に置く1行。pc_resolve の後に呼ぶ
@@ -111,10 +116,12 @@ pc_sanitize() { printf '%s' "$1" | tr '/[:space:]\\:*?"<>|' '-'; }
 
 # git 内ならリポジトリ名、git 外なら no-git
 pc_repo() {
-  local common_dir
+  local common_dir name
   common_dir=$(git rev-parse --git-common-dir 2>/dev/null) || { echo no-git; return; }
   [ "${common_dir#/}" = "$common_dir" ] && common_dir="$(cd "$common_dir" && pwd)"
-  basename "$(dirname "$common_dir")"
+  # <repo>/.git (bare を <repo>/.bare に置く構成も) は親の名前。サブモジュール (.git/modules/<name>) と bare (<repo>.git) は自身の名前
+  name=$(basename "$common_dir")
+  case "$name" in .*) basename "$(dirname "$common_dir")" ;; *) printf '%s\n' "${name%.git}" ;; esac
 }
 
 # 記録先をブランチ名で決められない状態 (git 外・default branch・detached HEAD) なら 0
