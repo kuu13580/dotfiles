@@ -89,12 +89,23 @@ pc_now_ms() {
 
 if command -v tac >/dev/null 2>&1; then pc_reverse() { tac "$1"; }; else pc_reverse() { tail -r "$1"; }; fi
 
-# usage: pc_timeout <秒> <command...>。timeout が無い環境 (macOS 標準) では打ち切らずに実行する
+# usage: pc_timeout <秒> <command...>。打ち切ったら timeout と同じ 124 を返す
 pc_timeout() {
   local secs=$1; shift
-  if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
-  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$secs" "$@"
-  else "$@"; fi
+  if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"; return; fi
+  if command -v gtimeout >/dev/null 2>&1; then gtimeout "$secs" "$@"; return; fi
+  # macOS 標準には timeout が無いので bash で打ち切る。打ち切ったかは見張り役が印のファイルを消したかで見る
+  local pid watcher rc mark
+  mark=$(mktemp) || { "$@"; return; }
+  "$@" & pid=$!
+  ( trap 'kill "$s" 2>/dev/null; exit 0' TERM
+    sleep "$secs" & s=$!
+    wait "$s" && rm -f "$mark" && kill "$pid" 2>/dev/null ) & watcher=$!
+  wait "$pid"; rc=$?
+  kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
+  [ -e "$mark" ] || rc=124
+  rm -f "$mark"
+  return "$rc"
 }
 
 # usage: pc_log <event> [追加の JSON オブジェクト]。PC_AGENT / SID / KEY を共通項目として付ける。ログの失敗でフックを止めない

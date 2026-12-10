@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `timeout`・`gtimeout` が無い環境 (macOS 標準) では分身を打ち切らず、hook の制限時間で止められたあとも分身が残っていた。bash で打ち切る
 - 記録済みの時刻を小数秒まで比べる。秒で切っていたため、記録を更新した直後 (同じ秒) の作業を反映済みとみなし、Stop の通知と PreCompact の記録が出ないことがあった。記録のファイルどうしも小数秒で比べる (bash 3.2 の `-nt` は秒まで)。mtime が秒でしか取れない環境では従来どおり秒で比べる
 - サブモジュールと bare リポジトリで `<repo>` を git dir 自身の名前にした。common dir の親の名前を使っていたため、同じ親のサブモジュールどうし (`.git/modules` 配下) や、bare リポジトリの置き場所のディレクトリで記録が混ざっていた。これらの構成の既存の記録は `~/.claude/contexts/<旧名>/` に残るので、要るものは手で移す
 - `set-key.sh`: `extensions.worktreeConfig` を有効にする前に、共通 config の `core.bare=true`・`core.worktree` を main worktree の `config.worktree` へ移す (git と同じ手順)。移さずに有効にすると、bare clone から作った worktree で git が動かなくなっていた。移せない・有効にできないときは元に戻して止まる
