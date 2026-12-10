@@ -42,7 +42,27 @@ if pc_branchless && sid=$(pc_session_id); then
   fi
 elif in_git; then
   # 無効のまま --worktree に書くと全 worktree 共有の .git/config に入る
-  [ "$(git config --get extensions.worktreeConfig)" = "true" ] || git config extensions.worktreeConfig true
+  if [ "$(git config --get extensions.worktreeConfig)" != "true" ]; then
+    # 有効にすると共通 config の core.bare=true / core.worktree が全 worktree に効くため、git 自身 (sparse-checkout の
+    # 有効化) と同じく main worktree の config.worktree へ移す。各手順は set -e で止め、有効にできなければ共通 config へ戻す
+    common=$(git rev-parse --path-format=absolute --git-common-dir)
+    bare=$(git config --type=bool --file "$common/config" --get core.bare || true)
+    wt=$(git config --file "$common/config" --get core.worktree || true)
+    if [ "$bare" = true ]; then
+      git config --file "$common/config.worktree" core.bare true
+      git config --file "$common/config" --unset core.bare
+    fi
+    if [ -n "$wt" ]; then
+      git config --file "$common/config.worktree" core.worktree "$wt"
+      git config --file "$common/config" --unset core.worktree
+    fi
+    if ! git config extensions.worktreeConfig true; then
+      [ "$bare" != true ] || git config --file "$common/config" core.bare true
+      [ -z "$wt" ] || git config --file "$common/config" core.worktree "$wt"
+      echo "set-key.sh: extensions.worktreeConfig を有効にできません" >&2
+      exit 1
+    fi
+  fi
   git config --worktree prepare-context.key "$1"
   git config --worktree prepare-context.keyOwner "$(pc_worktree_id)"
   git config --worktree prepare-context.keyBranch "$(git rev-parse --abbrev-ref HEAD)"

@@ -8,7 +8,9 @@ def is_prompt:
 def is_compact_boundary:
   (.type == "system" and .subtype == "compact_boundary") or .isCompactSummary == true;
 
-def epoch: (. // "1970-01-01T00:00:00Z") | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+# fromdateiso8601 は小数秒を読めないため外して足し戻す (記録の mtime と小数秒まで比べるため)
+def epoch: (. // "1970-01-01T00:00:00Z") as $t
+  | ($t | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) + ((($t | capture("(?<f>\\.[0-9]+)Z$").f) | "0" + . | tonumber) // 0);
 
 # tool_use が記録 ($ctx = ~/.claude/contexts/ の絶対パス) かキー解決に触れるか。
 # Bash は対象をコマンド文字列からしか判別できないため、記録とキー解決に触れる呼び出しはまとめて該当とする
