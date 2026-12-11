@@ -58,6 +58,20 @@ function launch(on: On, cmdline: string) {
   return ran
 }
 
+// Launches of one process after another: each `start` reads `cmdline` as its
+// command line and `id` as the session's.
+function launches(on: On) {
+  const at = { cmdline: '', id: '' }
+  on('process.run', async () => ({ value: { exitCode: 0, stdout: at.cmdline, stderr: '' } }) as never)
+  on('session.id', async () => ({ value: at.id }))
+  return async ($: Engine, cmdline: string, id: string) => {
+    Object.assign(at, { cmdline, id })
+    await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  }
+}
+
+const ARGS = (...args: string[]) => `claude\x1f${args.map(arg => `${arg}\x1f`).join('')}`
+
 let ids = 0
 // One turn of `steps` model requests answering `texts` in turn; `between`
 // runs after the request at each index.
@@ -375,6 +389,53 @@ describe('effort-router', () => {
     await turn($, LONG)
     expect(seen.sent).toEqual(['low'])
     expect(ran[0]?.at(-1)).toBe('42')
+  })
+
+  test('Orca restoring a tab with --effort and --resume routes a session its first launch routed', async ($, on) => {
+    const seen = world(on, ['low', 'high', 'medium'])
+    const start = launches(on)
+    await start($, ARGS(), 's1')
+    await turn($, LONG)
+    await start($, ARGS('--effort', 'high', '--resume', 's1'), 's1')
+    await turn($, LONG, { effort: 'high' })
+    expect(seen.sent).toEqual(['low', 'high'])
+    expect(seen.status.at(-1)).toBe('high')
+  })
+
+  test('a session launched with --effort stays as launched when resumed with it', async ($, on) => {
+    const seen = world(on, ['low'])
+    const start = launches(on)
+    await start($, ARGS('--effort', 'xhigh'), 's1')
+    await start($, ARGS('--effort', 'xhigh', '--resume', 's1'), 's1')
+    await turn($, LONG)
+    expect(seen.inputs).toEqual([])
+    expect(seen.status.at(-1)).toBe('left as launched (--effort)')
+  })
+
+  test('a session with no record stays as launched when resumed with --effort, until a resume without it routes it', async ($, on) => {
+    const seen = world(on, ['low', 'medium'])
+    const start = launches(on)
+    await start($, ARGS('--effort', 'high', '--resume', 'old'), 'old')
+    await turn($, LONG, { effort: 'high' })
+    expect(seen.inputs).toEqual([])
+    await start($, ARGS('--resume', 'old'), 'old')
+    await turn($, LONG)
+    await start($, ARGS('--effort', 'high', '--resume', 'old'), 'old')
+    await turn($, LONG, { effort: 'high' })
+    expect(seen.sent).toEqual(['high', 'low', 'medium'])
+  })
+
+  test('records keep the 500 sessions last launched; a resume keeps its own', async ($, on) => {
+    const seen = world(on, ['low', 'medium'])
+    const start = launches(on)
+    for (let n = 0; n < 500; n++) await start($, ARGS(), `s${n}`)
+    await start($, ARGS('--resume', 's0'), 's0')
+    await start($, ARGS(), 's500')
+    await start($, ARGS('--effort', 'high', '--resume', 's0'), 's0')
+    await turn($, LONG, { effort: 'high' })
+    await start($, ARGS('--effort', 'high', '--resume', 's1'), 's1')
+    await turn($, LONG, { effort: 'high' })
+    expect(seen.sent).toEqual(['low', 'high'])
   })
 
   test('a command line that cannot be read still routes', async ($, on) => {

@@ -1,7 +1,7 @@
 {
   "name": "effort-router",
-  "description": "プロンプトごとに effort (low/medium/high/xhigh) を Haiku の判定で選ぶ mod。claude -p・CLAUDE_CODE_EFFORT_LEVEL・--effort (--bg では効かない) で起動したセッションでは何もしない",
-  "version": "1.0.0",
+  "description": "プロンプトごとに effort を Haiku の判定で選ぶ mod",
+  "version": "1.0.1",
   "author": { "name": "kuu13580" },
   "license": "MIT",
   "types": "./types/index.d.ts",
