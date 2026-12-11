@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { LEVELS, asLevel, compact, compose, decide, isRouted, levelOf, noticeOf, optionsOf, skipReason, tail } from '../hooks/route'
+import { LEVELS, asLevel, compact, compose, decide, isResumed, isRouted, levelOf, noticeOf, optionsOf, skipReason, tail } from '../hooks/route'
 import type { Prev } from '../types'
 
 const ANSWER = [
@@ -136,5 +136,20 @@ describe('route', () => {
     // A prompt's own line reading --effort is not the flag
     expect(skipReason({ isInteractive: true, cmdline: 'claude\x1f次の行を説明して\n--effort\x1f' })).toBeNull()
     expect(skipReason({ isInteractive: true })).toBeNull()
+  })
+
+  test('--effort follows how the first launch left the session', () => {
+    const resumed = 'claude\x1f--effort\x1fhigh\x1f--resume\x1fs1\x1f'
+    expect(skipReason({ isInteractive: true, cmdline: resumed, recorded: null })).toBeNull()
+    expect(skipReason({ isInteractive: true, cmdline: resumed, recorded: '--effort' })).toBe('--effort')
+    expect(skipReason({ isInteractive: true, cmdline: resumed })).toBe('--effort')
+    // -p and the environment stay fixed
+    expect(skipReason({ isInteractive: false, cmdline: resumed, recorded: null })).toBe('claude -p')
+    expect(skipReason({ isInteractive: true, envEffort: 'high', cmdline: resumed, recorded: null })).toBe('CLAUDE_CODE_EFFORT_LEVEL')
+  })
+
+  test('a resume is told by --resume, --continue, -r and -c', () => {
+    for (const flag of ['--resume', '--resume=s1', '-r', '--continue', '-c']) expect(isResumed(`claude\x1f${flag}\x1f`)).toBe(true)
+    for (const cmdline of ['claude\x1f--effort\x1fhigh\x1f', 'claude\x1f--resume-later\x1f', 'claude\x1f-cx\x1f', undefined]) expect(isResumed(cmdline)).toBe(false)
   })
 })

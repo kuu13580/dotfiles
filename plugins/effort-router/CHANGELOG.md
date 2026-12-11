@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-11
+
+### Fixed
+
+- `--resume` / `--continue` に `--effort` を付けた起動 (Orca のタブの復元) で、最初の起動で自動判定が有効だったセッションの判定が止まっていた。最初の起動で自動判定が有効だったか・`--effort` で固定したかをセッション ID ごとに `$.store` に残し (直近500件)、再開時はそれに従う。記録がないセッションは今までどおり何もしないが、`--effort` を付けずに再開すると自動判定が有効だった記録が残る
+
 ## [1.0.0] - 2026-12-04
 
 ### Added
