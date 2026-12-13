@@ -67,7 +67,7 @@ rebase のコンフリクトを、base 側で該当行を変更した PR と自�
 
 ### effort-router (v1.0.1)
 
-プロンプトごとにメインスレッドの effort (low / medium / high / xhigh) を Haiku の判定で選ぶ mod。モデルは変えない。`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort` で起動したセッションでは何もしない (`--bg` では `--effort` が効かず、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す)。`--resume` / `--continue` では最初の起動の扱いに従う。nextscape/ns-mods の effort-router (MIT) がもと。`/effort-router [on|off|log|log clear|eval]`。
+プロンプトごとにメインスレッドの effort (low / medium / high / xhigh) を Haiku の判定で選ぶ mod。モデルは変えない。`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort` で起動したセッションでは何もしない (`--bg` では `--effort` が効かず、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す)。nextscape/ns-mods の effort-router (MIT) がもと。`/effort-router [on|off|log|log clear|eval]`。
 → [effort-router/README.md](effort-router/README.md)
 
 ### japanese-reply (v1.0.0)
