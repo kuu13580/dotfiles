@@ -63,18 +63,30 @@ const ARG_END = '\x1f'
 export const LAUNCH_SCRIPT =
   'pid=${1:-$PPID}; if [ -r /proc/$pid/cmdline ]; then tr "\\0" "\\037" < /proc/$pid/cmdline; else ps -o args= -p $pid; fi'
 
-// Why the session's effort is left as launched, or null to route it.
 // `cmdline`: the claude process's arguments, each ended by \x1f (/proc), or
-// joined by spaces (ps), where a prompt mentioning "--effort" reads as the
-// flag too. A `--bg` session's process does not carry its launch's arguments,
-// so it is routed even when launched with `--effort`.
-export function skipReason(launch: { isInteractive: boolean; envEffort?: string; cmdline?: string }): string | null {
+// joined by spaces (ps), where a prompt mentioning a flag reads as the flag too.
+function argsOf(cmdline: string | undefined): string[] {
+  const text = (cmdline ?? '').trim()
+  return text.includes(ARG_END) ? text.split(ARG_END) : text.split(/\s+/)
+}
+
+const flagged = (args: string[], ...names: string[]) => args.some(arg => names.some(name => arg === name || arg.startsWith(`${name}=`)))
+
+// Whether the launch goes back to a saved session (`--resume`, `--continue`).
+export function isResumed(cmdline: string | undefined): boolean {
+  return flagged(argsOf(cmdline), '--resume', '-r', '--continue', '-c')
+}
+
+// Why the session's effort is left as launched, or null to route it. A `--bg`
+// session's process does not carry its launch's arguments, so it is routed
+// even when launched with `--effort`. `recorded`: what the session's first
+// launch was left as (null: routed), undefined when nothing is recorded; a
+// session routed at its first launch stays routed when resumed with `--effort`.
+export function skipReason(launch: { isInteractive: boolean; envEffort?: string; cmdline?: string; recorded?: string | null }): string | null {
   if (!launch.isInteractive) return 'claude -p'
   if (launch.envEffort) return 'CLAUDE_CODE_EFFORT_LEVEL'
-  const text = (launch.cmdline ?? '').trim()
-  const args = text.includes(ARG_END) ? text.split(ARG_END) : text.split(/\s+/)
-  if (args.some(arg => arg === '--effort' || arg.startsWith('--effort='))) return '--effort'
-  return null
+  if (!flagged(argsOf(launch.cmdline), '--effort')) return null
+  return launch.recorded === null ? null : '--effort'
 }
 
 const NOTICES: ReadonlyArray<readonly [RegExp, string]> = [

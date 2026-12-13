@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { CASES } from '../evals/cases'
 import type { Level, Option } from '../types'
-import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, LEVELS, asLevel, compose, decide, head, isRouted, noticeOf, optionsOf, skipReason, tail } from './route'
+import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, LEVELS, asLevel, compose, decide, head, isResumed, isRouted, noticeOf, optionsOf, skipReason, tail } from './route'
 import type { Decision, Why } from './route'
 import { CLASSIFIER } from './rubric'
 
@@ -12,12 +12,16 @@ import { CLASSIFIER } from './rubric'
 // one Haiku call, and rewrites each request of the turn to it. A prompt that
 // is not the person's request carries the previous level unjudged. A typed
 // /effort runs as set for one turn. A session whose effort was fixed at
-// launch (`-p`, CLAUDE_CODE_EFFORT_LEVEL, `--effort`) is left alone whole.
-// The model is never changed.
+// launch (`-p`, CLAUDE_CODE_EFFORT_LEVEL, `--effort`) is left alone whole,
+// but a session routed at its first launch stays routed when resumed with
+// `--effort`. The model is never changed.
 
 const LOG_KEY = 'log'
 const MODE_KEY = 'mode'
 const LOG_LIMIT = 200
+// What each session's first launch was left as, for its resumes.
+const LAUNCHES_KEY = 'launches'
+const LAUNCH_LIMIT = 500
 
 const prevTurn = atom({ plugin: 'effort-router', key: 'prev' } as const, null)
 
@@ -33,6 +37,9 @@ type Turn = Decision & {
   // The effort the last request ran at.
   applied: Level | null
 }
+
+// `skip`: skipReason at the session's first launch, null when routed.
+type Launch = { id: string; skip: string | null }
 
 type LogEntry = {
   at: number
@@ -73,6 +80,13 @@ export const register: Register = (on, options) => {
     })
     $.ui.status(off() ?? 'on, waiting for the first prompt')
     return next(e)
+  })
+
+  // /clear and /branch go on under a new id, as this process's launch left it.
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    if (e.id === undefined && loaded.id !== undefined) await remember($, loaded.id, skip).catch(() => undefined)
+    return loaded
   })
 
   // /clear and resume start another conversation in this process, with no session.start.
@@ -201,13 +215,16 @@ export const register: Register = (on, options) => {
   })
 }
 
-// Sessions share the log: a write made since this one read it sends it back
-// to read again, and past the tries the entry is dropped (it is only a log).
 async function append($: EngineInterface, entry: LogEntry): Promise<void> {
-  for (let tries = 0; tries < 3; tries++) {
-    const held = await $.store.get(LOG_KEY, { isVersioned: true })
-    const log = (held.value as LogEntry[] | undefined) ?? []
-    const { isSet } = await $.store.set(LOG_KEY, [...log, entry].slice(-LOG_LIMIT), { ifVersion: held.version })
+  await rewrite<LogEntry[]>($, LOG_KEY, (log = []) => [...log, entry].slice(-LOG_LIMIT))
+}
+
+// Sessions share the store: a write made since this one read the key sends it
+// back to read again, and past the tries the change is dropped.
+async function rewrite<T>($: EngineInterface, key: string, change: (value: T | undefined) => T): Promise<void> {
+  for (let tries = 0; tries < 5; tries++) {
+    const held = await $.store.get(key, { isVersioned: true })
+    const { isSet } = await $.store.set(key, change(held.value as T | undefined), { ifVersion: held.version })
     if (isSet) return
   }
 }
@@ -242,13 +259,30 @@ async function judge($: EngineInterface, input: string): Promise<string | Error>
 async function launchSkip($: EngineInterface, isInteractive: boolean): Promise<string | null> {
   const envEffort = await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined)
   if (!isInteractive || envEffort) return skipReason({ isInteractive, envEffort })
+  let cmdline: string
   try {
     const pid = (await $.process.hookEnv())['CLAUDE_PID']
-    const ran = await $.process.run(['sh', '-c', LAUNCH_SCRIPT, 'sh', pid ?? ''], { timeoutMs: 3_000 })
-    return skipReason({ isInteractive, cmdline: ran.stdout })
+    cmdline = (await $.process.run(['sh', '-c', LAUNCH_SCRIPT, 'sh', pid ?? ''], { timeoutMs: 3_000 })).stdout
   } catch {
     return null
   }
+  const id = await $.session.id().catch(() => undefined)
+  if (id === undefined) return skipReason({ isInteractive, cmdline })
+  const launches = ((await $.store.get(LAUNCHES_KEY).catch(() => undefined)) as Launch[] | undefined) ?? []
+  const skip = skipReason({ isInteractive, cmdline, recorded: launches.find(one => one.id === id)?.skip })
+  // A resume fixed by `--effort` with no record may be a restore passing the
+  // last effort, not how the session began, so it records nothing.
+  if (!isResumed(cmdline) || skip === null) await remember($, id, skip).catch(() => undefined)
+  return skip
+}
+
+// Records how the session's first launch left it: a record already there keeps
+// its value and moves to the end, so the sessions still resumed stay.
+async function remember($: EngineInterface, id: string, skip: string | null): Promise<void> {
+  await rewrite<Launch[]>($, LAUNCHES_KEY, (launches = []) => {
+    const first = launches.find(one => one.id === id)
+    return [...launches.filter(one => one !== first), first ?? { id, skip }].slice(-LAUNCH_LIMIT)
+  })
 }
 
 // The main loop's model id, or undefined when the session names it by an

@@ -12,6 +12,8 @@ paths:
 2. `plugins/README.md` の一覧に概要を追記する (1行サマリ + 主要コマンド/用途 + 個別 README へのリンク)。
 3. プラグイン本体のディレクトリに個別 README を置く。
 
+`plugin.json` の `description` は、自動で動くだけでエージェントが人に説明しなくてよいプラグイン (mod・hooks) では1文の要約にする (エージェントの文脈に載り、トークンを無駄に使うため)。条件や例外は個別 README に書く。`marketplace.json` の `description` は人が選ぶための説明なので、詳しくてよい。
+
 ルート `README.md` は**編集不要**。プラグインの詳細は `plugins/README.md` に集約し、ルートからはそこへリンクするだけにする。
 
 # プラグイン廃止時のルール
