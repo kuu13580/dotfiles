@@ -63,13 +63,22 @@ flowchart TD
 | コマンド | 動作 |
 | --- | --- |
 | `/effort-router` | 状態 (on / off / このセッションは対象外) を表示する |
-| `/effort-router on` / `off` | 自動判定を有効 / 無効にする。PC 全体の設定 (`$.store`) で、次のセッションにも残る |
+| `/effort-router on` / `off` | 自動判定を有効 / 無効にする。PC 全体の設定 (`$.store`) で、次のセッションにも残る。`on` は `/effort` で止めたセッションの判定も再開する |
 | `/effort-router log` | 段階ごとのターン数と平均所要時間、直近10件の判定を表示する |
 | `/effort-router log clear` | 判定ログを消す |
 | `/effort-router eval` | 想定の effort を書いた事例を判定し、想定と違ったものを出す (下の「判定の確かめ方」) |
 
-- `/effort` で変えると、そのターン (ターンの合間なら次のターン) だけ設定どおりに動き、その次からまた判定する。ターンの合間の指定は `/clear` で取り消される
-- ずっと固定したいときは `/effort-router off` (PC 全体で止まる) か、起動時に `--effort` を付ける。最初の起動で自動判定が有効だったセッションは再開時の `--effort` では固定されないので、`CLAUDE_CODE_EFFORT_LEVEL` を付けて再開する。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す。VS Code 拡張は `--effort` を付けて起動できないので、設定 `claudeCode.environmentVariables` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す
+- `/effort` は選び方で扱いが変わる。`/effort` が会話に残す出力 (`Set effort level to low (this session only)` など) で見分ける (2.1.348 で確認)
+
+  | `/effort` での選び方 | 結果 |
+  | --- | --- |
+  | `s` (use this session only) | そのセッションでは判定をやめ、選んだ effort で動く。`/effort-router on` か、`/effort` での保存で再開する |
+  | `enter` (save)・`/effort low` と直接打つ | 判定を続ける。保存した effort は、判定が段階を決めないターン (`unknownEffort` が `session` のときの unknown など) で使われる |
+  | `esc` | 何も変えない |
+
+  - 判定をやめた状態は、`/clear` や別のセッションの再開をしても、プロセスが終わるまで続く
+  - VS Code 拡張の effort の選択は保存しかなく、`/effort` も通らないので、判定は続く
+- そのセッションだけ固定したいときは `/effort` で `s` を押す。ずっと固定したいときは `/effort-router off` (PC 全体で止まる) か、起動時に `--effort` を付ける。最初の起動で自動判定が有効だったセッションは再開時の `--effort` では固定されないので、`CLAUDE_CODE_EFFORT_LEVEL` を付けて再開する。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す。VS Code 拡張は `--effort` を付けて起動できないので、設定 `claudeCode.environmentVariables` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す
 
 ### 設定
 
@@ -93,7 +102,7 @@ flowchart TD
 | `xhigh (unknown, session effort)` / `high (unknown, default)` | 何の作業か読めず、セッションの effort / 設定の既定値で動いている |
 | `high (task notice, kept)` など | 判定せずに前の段階を引き継いだ。`error`・`unsure` は判定に失敗したとき |
 | `high (session effort)` | 引き継ぐ段階がない、または判定が効かないので、セッションの effort のまま動いている |
-| `high (set by /effort)` | `/effort` で変えたターン。段階はリクエストに載った時点で出る |
+| `set by /effort for this session` | `/effort` の「このセッションだけ」で判定をやめている (`/effort-router on` で再開) |
 | `left as launched (--effort)` | 起動時の指定を尊重して何もしていない。括弧内は理由 (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`) |
 | `off (/effort applies)` | 無効 |
 | `not routed (claude-opus-4-1)` | 対象外のモデル (Opus / Sonnet / Haiku 5.5 以降、Fable / Mythos 5.1 以降だけが対象) |
@@ -140,6 +149,7 @@ max は選ばない。Haiku に送る基準・指示は `hooks/rubric.ts` にま
 | 評価セットを今の判定に合わせて直し、`/effort-router eval` は想定と違った事例だけを出す | 判定基準を変える前後で比べやすくするため |
 | 長いターンやツールのエラーで途中から1段上げる処理を削った | 判定基準が合っているか確かめる前に、補正の仕組みを重ねないため |
 | `AskUserQuestion` の回答でターンの途中に判定し直す処理を削った | 同上 |
+| `/effort` は「このセッションだけ」で判定をやめ、保存では判定を続ける | `/effort` の選択画面の2つの選び方の意味に合わせるため。1ターンだけ設定どおりに動かす扱い (1.0.1 まで) は、どちらの選び方の意味とも合わなかった |
 | 短い返事を形で見分けて別扱いにする処理を削り、判定基準に「同意・確認・選択は指している作業で判定する」を足した。low の例から「確認」を外した | 同意の言い回しは人によって違い、一覧で見分けると漏れるため。何に同意したかは文脈を読む Haiku に任せる |
 | 依頼ではない入力を、プロンプトの出どころではなく文頭の形だけで見分ける | 出どころを追う処理が大きいため。見分けられなかった入力は依頼として判定される |
 

@@ -37,7 +37,6 @@ function world(on: On, answers: Array<string | Error | (() => Promise<string>)>)
   on('session.start', async ($, e) => ({ cwd: e.cwd }))
   on('session.end', async ($, e) => ({ sessionId: e.sessionId }))
   on('command.register', async () => ({ value: undefined }) as never)
-  on('command.run', { command: 'effort' }, async () => ({ text: '' }))
   on('classic.PostModelSwitch', async () => ({}) as never)
   on('process.hookEnv', async () => ({ value: { CLAUDE_PID: '42' } }) as never)
   on('ui.status', async ($, e) => {
@@ -110,8 +109,13 @@ async function turn(
 const command = (name: string) => ($: Engine, args: string) =>
   $.command.run({ command: name, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
 const run = command('effort-router')
-// The person typing /effort <args>.
-const effort = command('effort')
+// /effort as the conversation keeps its answer: set for this session alone,
+// saved, or closed with esc.
+const effort = ($: Engine, how: 'alone' | 'saved' | 'cancel', level = 'high') => {
+  const out = { alone: `Set effort level to ${level} (this session only): …`, saved: `Set effort level to ${level} (saved as your default for new sessions): …`, cancel: 'Cancelled' }[how]
+  const message = { type: 'user', role: 'user', content: [{ type: 'text', text: `<local-command-stdout>${out}</local-command-stdout>` }] } as const
+  return $.session.append({ message, door: 'command', origin: { kind: 'unclassified' }, uuid: `u${++ids}` } as never)
+}
 
 const LONG = 'この関数の命名だけ確認したいのですが問題ないでしょうか'
 const NOTICE = '<task-notification> <task-id>a1</task-id> <status>completed</status> </task-notification>'
@@ -181,15 +185,15 @@ describe('effort-router', () => {
     expect(seen.inputs[1]).not.toContain('\n[prev_request] ')
   })
 
-  test('off spends a /effort typed before it', async ($, on) => {
+  test('on resumes routing a session /effort set for itself alone, without the turns before it', async ($, on) => {
     const seen = world(on, ['medium', 'low'])
-    await turn($, LONG)
-    await effort($, 'high')
-    await run($, 'off')
+    await turn($, LONG, { answer: '1. コミットして終了\n2. 全体を再設計する' })
+    await effort($, 'alone')
     await turn($, LONG, { effort: 'high' })
     await run($, 'on')
-    await turn($, LONG, { effort: 'high' })
+    await turn($, '2で', { effort: 'high' })
     expect(seen.sent).toEqual(['medium', 'high', 'low'])
+    expect(seen.inputs[1]).not.toContain('\n[prev_request] ')
   })
 
   test('a turn turned off midway is not kept for after on', async ($, on) => {
@@ -214,17 +218,17 @@ describe('effort-router', () => {
     expect(seen.inputs[2]).toContain('[prev_options] 1: 直す | 2: 無視する')
   })
 
-  test('/effort typed while the judgment runs holds for this turn', async ($, on) => {
+  test('/effort for this session alone set while the judgment runs holds for this turn', async ($, on) => {
     const seen = world(on, [
       async () => {
-        await effort($, 'high')
+        await effort($, 'alone')
         return 'low'
       },
-      'medium',
     ])
     await turn($, LONG, { effort: 'high' })
-    await turn($, LONG)
-    expect(seen.sent).toEqual(['high', 'medium'])
+    await turn($, LONG, { effort: 'high' })
+    expect(seen.sent).toEqual(['high', 'high'])
+    expect(seen.inputs.length).toBe(1)
   })
 
   test('options offered before a tool call count when a closing line ends the turn; the final ones win', async ($, on) => {
@@ -274,30 +278,53 @@ describe('effort-router', () => {
     expect(seen.sent).toEqual(['xhigh', undefined])
   })
 
-  test('/effort between turns runs the next turn as set, a notice before it too, then routing resumes', async ($, on) => {
+  test('/effort for this session alone stops routing for the session; a saved one routes again', async ($, on) => {
     const seen = world(on, ['medium', 'low'])
     await turn($, LONG)
-    await effort($, 'high')
-    expect(seen.status.at(-1)).toBe('set by /effort')
+    await effort($, 'alone')
+    expect(seen.status.at(-1)).toBe('set by /effort for this session')
     await turn($, NOTICE, { effort: 'high' })
     await turn($, LONG, { effort: 'high' })
-    expect(seen.status.at(-1)).toBe('high (set by /effort)')
-    await turn($, LONG, { effort: 'high' })
+    expect(seen.inputs.length).toBe(1)
+    expect((await run($, '')).text).toBe("on, but this session's effort is set by /effort for this session")
+    await effort($, 'saved', 'medium')
+    expect(seen.status.at(-1)).toBe('on, waiting for the next prompt')
+    await turn($, LONG, { effort: 'medium' })
     expect(seen.sent).toEqual(['medium', 'high', 'high', 'low'])
-    expect(seen.inputs.length).toBe(2)
-    expect((await run($, 'log')).text).toContain('high -> high\tmanual')
   })
 
-  test('/effort mid-turn runs the rest of the turn as set', async ($, on) => {
+  test('a saved /effort only changes the effort the turns not judged run at', async ($, on) => {
+    const seen = world(on, ['medium', 'unknown', 'high'])
+    await turn($, LONG)
+    await effort($, 'saved', 'low')
+    await turn($, LONG, { effort: 'low' })
+    await turn($, LONG, { effort: 'low' })
+    expect(seen.sent).toEqual(['medium', 'low', 'high'])
+    expect(seen.inputs.length).toBe(3)
+  })
+
+  test('/effort closed with esc, other commands and a subagent\'s rows keep routing', async ($, on) => {
+    const seen = world(on, ['medium', 'low'])
+    await turn($, LONG)
+    await effort($, 'cancel')
+    const message = { type: 'user', role: 'user', content: [{ type: 'text', text: '<local-command-stdout>Set effort level to low (this session only)</local-command-stdout>' }] }
+    await $.session.append({ message, door: 'command', origin: { kind: 'unclassified' }, uuid: 'sub', agentId: 'a1' } as never)
+    await turn($, LONG)
+    expect(seen.sent).toEqual(['medium', 'low'])
+  })
+
+  test('/effort for this session alone mid-turn holds from the next request', async ($, on) => {
     const seen = world(on, ['medium'])
     await turn($, LONG, {
       steps: 3,
+      effort: 'low',
       between: async index => {
-        if (index === 0) await effort($, 'xhigh')
+        if (index === 0) await effort($, 'alone', 'low')
       },
     })
-    expect(seen.sent).toEqual(['medium', 'xhigh', 'xhigh'])
-    expect(seen.status).toEqual(['medium', 'set by /effort', 'xhigh (set by /effort)'])
+    expect(seen.sent).toEqual(['medium', 'low', 'low'])
+    expect(seen.status).toEqual(['medium', 'set by /effort for this session'])
+    expect((await run($, 'log')).text).toContain('- -> low\tmanual\t3 steps')
   })
 
   test('off mid-turn runs the rest of the turn at the session effort', async ($, on) => {
@@ -313,10 +340,10 @@ describe('effort-router', () => {
   })
 
   for (const reason of ['clear', 'resume'] as const) {
-    test(`${reason} forgets the previous turn and a pending /effort`, async ($, on) => {
+    test(`${reason} forgets the previous turn`, async ($, on) => {
       const seen = world(on, ['high', 'low'])
       await turn($, LONG, { answer: '原因を調べて直しますか？' })
-      await effort($, 'medium')
+      await effort($, 'saved', 'medium')
       await $.session.end({ reason, sessionId: 's1', resume: { id: 's1' } })
       await turn($, 'OK')
       expect(seen.inputs[1]).not.toContain('\n[prev_request] ')
@@ -337,7 +364,7 @@ describe('effort-router', () => {
     on('session.model', async () => ({ value: 'claude-opus-4-1' }))
     const switchTo = (from: string, to: string) => $.classic.PostModelSwitch({ from_model: from, to_model: to, requested_model: null } as never)
     await turn($, LONG, { model: 'claude-opus-4-1' })
-    await effort($, 'medium')
+    await effort($, 'saved', 'medium')
     expect(seen.status.at(-1)).toBe('not routed (claude-opus-4-1)')
     await switchTo('claude-opus-4-1', 'claude-opus-5-5')
     await turn($, LONG, { effort: 'medium' })
