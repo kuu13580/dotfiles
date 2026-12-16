@@ -138,6 +138,16 @@ describe('route', () => {
     expect(skipReason({ isInteractive: true })).toBeNull()
   })
 
+  test('a VS Code session is routed; a -p or SDK run started from a session is not', () => {
+    const vscode = { isInteractive: false, entrypoint: 'claude-vscode' }
+    expect(skipReason(vscode)).toBeNull()
+    expect(skipReason({ ...vscode, cmdline: 'claude\x1f--effort\x1fhigh\x1f' })).toBe('--effort')
+    expect(skipReason({ ...vscode, envEffort: 'high' })).toBe('CLAUDE_CODE_EFFORT_LEVEL')
+    // a run started from a session's tools inherits the entrypoint, with CLAUDE_CODE_CHILD_SESSION
+    expect(skipReason({ ...vscode, childSession: '1' })).toBe('claude -p')
+    expect(skipReason({ isInteractive: false, entrypoint: 'sdk-ts' })).toBe('claude -p')
+  })
+
   test('--effort follows how the first launch left the session', () => {
     const resumed = 'claude\x1f--effort\x1fhigh\x1f--resume\x1fs1\x1f'
     expect(skipReason({ isInteractive: true, cmdline: resumed, recorded: null })).toBeNull()

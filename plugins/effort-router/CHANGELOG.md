@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-16
+
+### Fixed
+
+- VS Code 拡張のセッションで判定されず、`left as launched (claude -p)` のままだった。VS Code 拡張は SDK と同じ形で起動し、対話ではないセッションとして扱われていた。`CLAUDE_CODE_ENTRYPOINT=claude-vscode` があり `CLAUDE_CODE_CHILD_SESSION` がなければ判定する (セッションの中から動かした `claude -p`・SDK は対象外のまま)
+
 ## [1.0.1] - 2026-12-11
 
 ### Fixed

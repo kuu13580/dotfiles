@@ -6,7 +6,7 @@
 - 判定するのは入力の形ではなく、入力が頼んでいる作業。同意 (「OK」)・確認・一覧からの選択 (「2で」) は、前の回答のどの作業を指しているかを読んで、その作業で判定する
 - 何の作業か読めない入力 (前の会話がないときの「続けて」など) は、Haiku が `unknown` と答え、設定の既定値で動く (初期値はセッションの effort のまま)
 - 依頼ではない入力 (完了通知・サブエージェントの報告・plugin のメッセージ) は判定せず、前の段階を引き継ぐ
-- 起動時に effort が決まっているセッション (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort`) では何もしない。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す (下の表)
+- 起動時に effort が決まっているセッション (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort`) では何もしない。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す (下の表)。VS Code 拡張のセッションは SDK と同じ形で起動するが、判定する
 - `--resume` / `--continue` に `--effort` が付いていても、最初の起動で自動判定が有効だったセッションは判定を続ける (Orca はタブの復元で前回の effort を `--effort` に付けるため)
 
 [nextscape/ns-mods](https://github.com/nextscape/ns-mods) の effort-router 0.12.1 (MIT) をもとにしている。元の mod との違いは [元の mod から変えたこと](#元の-mod-から変えたこと)。
@@ -18,7 +18,9 @@
 ```mermaid
 flowchart TD
   S[session.start] --> P{"対話ではない<br/>(claude -p・SDK)"}
-  P -- はい --> K[何もしない<br/>起動時の effort のまま]
+  P -- はい --> V{"VS Code 拡張<br/>(CLAUDE_CODE_ENTRYPOINT=claude-vscode<br/>かつ CLAUDE_CODE_CHILD_SESSION なし)"}
+  V -- いいえ --> K[何もしない<br/>起動時の effort のまま]
+  V -- はい --> E
   P -- いいえ --> E{CLAUDE_CODE_EFFORT_LEVEL<br/>が設定済み}
   E -- はい --> K
   E -- いいえ --> F{"claude の引数に<br/>--effort がある"}
@@ -27,6 +29,7 @@ flowchart TD
   C -- いいえ・記録なし --> K
   F -- いいえ --> R[ターンごとに判定する]
   style P fill:#fde68a,stroke:#b45309,color:#1f2328
+  style V fill:#fde68a,stroke:#b45309,color:#1f2328
   style E fill:#fde68a,stroke:#b45309,color:#1f2328
   style F fill:#fde68a,stroke:#b45309,color:#1f2328
   style C fill:#fde68a,stroke:#b45309,color:#1f2328
@@ -42,10 +45,12 @@ flowchart TD
 | `CLAUDE_CODE_EFFORT_LEVEL=xhigh claude` | 何もしない | effort を固定したいとき |
 | `claude --effort xhigh` | 何もしない | 同上 |
 | `claude` (Orca のタブを含む) | ターンごとに判定する | 対話 |
+| VS Code 拡張 | ターンごとに判定する | 対話 |
 | `claude --effort high --resume <id>` (Orca のタブの復元) | 最初の起動に従う。自動判定が有効だったら判定する、`--effort` で固定していたら・記録がなければ何もしない | 再開 |
 | `CLAUDE_CODE_EFFORT_LEVEL=xhigh claude --resume <id>` | 何もしない (その起動だけ。記録は変えない) | 自動判定が有効だったセッションを固定し直したいとき |
 
 - `--effort` は claude プロセス (`CLAUDE_PID`) の引数を読んで判定する (Linux は `/proc`、macOS は `ps`)。macOS での動作は確かめていない。`ps` の場合は、プロンプトの文中に ` --effort ` を含むだけでも指定ありとみなす
+- VS Code 拡張かどうかは環境変数で見る。拡張は `CLAUDE_CODE_ENTRYPOINT=claude-vscode` を付け、`CLAUDE_CODE_CHILD_SESSION` を消して claude を起動する (拡張 2.1.266 で確認)。セッションの Bash などから動かした `claude -p`・SDK は `CLAUDE_CODE_ENTRYPOINT` を引き継ぐが、`CLAUDE_CODE_CHILD_SESSION` も付くので対象外になる (2.1.348 で確認)。Claude Desktop・Orca のチャットなど、ほかの SDK の使い手は対象外のまま
 - `--bg` のセッションは daemon が待機させていたプロセスに割り当てられるので、`claude --bg` に付けた `--effort` はプロセスの引数に残らず、起動したシェルの `CLAUDE_CODE_EFFORT_LEVEL` もセッションに届かない。`--settings` の `env` で渡した `CLAUDE_CODE_EFFORT_LEVEL` は届き、その値で動く (2.1.336 で確認)
 - 最初の起動で自動判定が有効だったか・`--effort` で固定したかは、セッション ID ごとに `$.store` に残す。再開した順に直近500件を残す。`/clear` で変わった ID にも、その起動のときの扱いを残す
 - 記録がないセッション (1.0.1 より前に始めたもの) は、`--effort` 付きで再開すると何もしない。`--effort` を付けずに一度 `claude --resume <id>` で開くと「自動判定が有効」と記録され、以後は `--effort` 付きの再開でも判定する
@@ -64,7 +69,7 @@ flowchart TD
 | `/effort-router eval` | 想定の effort を書いた事例を判定し、想定と違ったものを出す (下の「判定の確かめ方」) |
 
 - `/effort` で変えると、そのターン (ターンの合間なら次のターン) だけ設定どおりに動き、その次からまた判定する。ターンの合間の指定は `/clear` で取り消される
-- ずっと固定したいときは `/effort-router off` (PC 全体で止まる) か、起動時に `--effort` を付ける。最初の起動で自動判定が有効だったセッションは再開時の `--effort` では固定されないので、`CLAUDE_CODE_EFFORT_LEVEL` を付けて再開する。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す
+- ずっと固定したいときは `/effort-router off` (PC 全体で止まる) か、起動時に `--effort` を付ける。最初の起動で自動判定が有効だったセッションは再開時の `--effort` では固定されないので、`CLAUDE_CODE_EFFORT_LEVEL` を付けて再開する。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す。VS Code 拡張は `--effort` を付けて起動できないので、設定 `claudeCode.environmentVariables` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す
 
 ### 設定
 
@@ -128,7 +133,7 @@ max は選ばない。Haiku に送る基準・指示は `hooks/rubric.ts` にま
 
 | 変更 | 理由 |
 | --- | --- |
-| `claude -p`・SDK では何もしない | 定期実行や slackbot の effort を変えず、Haiku の呼び出しも足さないため |
+| `claude -p`・SDK では何もしない (VS Code 拡張は除く) | 定期実行や slackbot の effort を変えず、Haiku の呼び出しも足さないため。VS Code 拡張は SDK と同じ形で起動するが、人が対話している |
 | `CLAUDE_CODE_EFFORT_LEVEL` があれば何もしない | 環境変数で固定した effort を上書きしないため |
 | `--effort` があれば何もしない (`--bg` では効かない) | 元の mod は `--effort xhigh` を判定で上書きしていた (2.1.336 で確認) |
 | `--resume` / `--continue` は最初の起動の扱いに従う | Orca のタブの復元が前回の effort を `--effort` に付けて起動し、判定が止まっていたため。`--resume` の `--effort` を常に無視すると、`--effort` で固定したセッションの固定が外れる |

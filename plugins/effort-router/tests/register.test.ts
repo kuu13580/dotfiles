@@ -361,6 +361,35 @@ describe('effort-router', () => {
     expect(ran).toEqual([])
   })
 
+  test('a VS Code session is routed though not interactive', async ($, on) => {
+    const seen = world(on, ['low'])
+    mock.env(on, { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' })
+    const ran = launch(on, ARGS('--output-format', 'stream-json', '--input-format', 'stream-json'))
+    await $.session.start({ cwd: '/w', surface: null, isInteractive: false })
+    await turn($, LONG)
+    expect(ran).toHaveLength(1)
+    expect(seen.sent).toEqual(['low'])
+  })
+
+  test('a VS Code session whose command line cannot be read still routes', async ($, on) => {
+    const seen = world(on, ['low'])
+    mock.env(on, { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' })
+    on('process.run', async () => ({ deny: 'no shell' }) as never)
+    await $.session.start({ cwd: '/w', surface: null, isInteractive: false })
+    await turn($, LONG)
+    expect(seen.sent).toEqual(['low'])
+  })
+
+  test('a -p run started from a VS Code session is left as launched', async ($, on) => {
+    const seen = world(on, ['low'])
+    mock.env(on, { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', CLAUDE_CODE_CHILD_SESSION: '1' })
+    const ran = launch(on, '')
+    await $.session.start({ cwd: '/w', surface: null, isInteractive: false })
+    await turn($, LONG)
+    expect(seen.inputs).toEqual([])
+    expect(ran).toEqual([])
+  })
+
   test('CLAUDE_CODE_EFFORT_LEVEL leaves the session as launched', async ($, on) => {
     const seen = world(on, ['low'])
     mock.env(on, { CLAUDE_CODE_EFFORT_LEVEL: 'xhigh' })

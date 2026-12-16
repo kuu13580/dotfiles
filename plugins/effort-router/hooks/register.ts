@@ -12,9 +12,9 @@ import { CLASSIFIER } from './rubric'
 // one Haiku call, and rewrites each request of the turn to it. A prompt that
 // is not the person's request carries the previous level unjudged. A typed
 // /effort runs as set for one turn. A session whose effort was fixed at
-// launch (`-p`, CLAUDE_CODE_EFFORT_LEVEL, `--effort`) is left alone whole,
-// but a session routed at its first launch stays routed when resumed with
-// `--effort`. The model is never changed.
+// launch (`-p` and the SDK but the VS Code extension, CLAUDE_CODE_EFFORT_LEVEL,
+// `--effort`) is left alone whole, but a session routed at its first launch
+// stays routed when resumed with `--effort`. The model is never changed.
 
 const LOG_KEY = 'log'
 const MODE_KEY = 'mode'
@@ -257,8 +257,13 @@ async function judge($: EngineInterface, input: string): Promise<string | Error>
 // Why this session is left as launched (skipReason). When the command line
 // cannot be read, the session is routed.
 async function launchSkip($: EngineInterface, isInteractive: boolean): Promise<string | null> {
-  const envEffort = await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined)
-  if (!isInteractive || envEffort) return skipReason({ isInteractive, envEffort })
+  const env = {
+    envEffort: await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined),
+    entrypoint: await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined),
+    childSession: await $.env.get('CLAUDE_CODE_CHILD_SESSION').catch(() => undefined),
+  }
+  const fixed = skipReason({ isInteractive, ...env })
+  if (fixed !== null) return fixed
   let cmdline: string
   try {
     const pid = (await $.process.hookEnv())['CLAUDE_PID']
@@ -267,9 +272,9 @@ async function launchSkip($: EngineInterface, isInteractive: boolean): Promise<s
     return null
   }
   const id = await $.session.id().catch(() => undefined)
-  if (id === undefined) return skipReason({ isInteractive, cmdline })
+  if (id === undefined) return skipReason({ isInteractive, ...env, cmdline })
   const launches = ((await $.store.get(LAUNCHES_KEY).catch(() => undefined)) as Launch[] | undefined) ?? []
-  const skip = skipReason({ isInteractive, cmdline, recorded: launches.find(one => one.id === id)?.skip })
+  const skip = skipReason({ isInteractive, ...env, cmdline, recorded: launches.find(one => one.id === id)?.skip })
   // A resume fixed by `--effort` with no record may be a restore passing the
   // last effort, not how the session began, so it records nothing.
   if (!isResumed(cmdline) || skip === null) await remember($, id, skip).catch(() => undefined)
