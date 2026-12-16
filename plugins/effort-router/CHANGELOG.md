@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-16
+
+### Changed
+
+- `/effort` の扱いを選び方に合わせた。「このセッションだけ」(`s`) を選んだらそのセッションでは判定をやめ (`/effort-router on` か保存で再開)、保存 (`enter`) なら判定を続けて、保存した effort は判定が段階を決めないターンで使う。どちらを選んだかは `/effort` が会話に残す出力で見分ける。今までは、どちらでも次の1ターンだけ設定どおりに動いていた
+
+### Fixed
+
+- VS Code 拡張のセッションで判定されず、`left as launched (claude -p)` のままだった。VS Code 拡張は SDK と同じ形で起動し、対話ではないセッションとして扱われていた。`CLAUDE_CODE_ENTRYPOINT=claude-vscode` があり `CLAUDE_CODE_CHILD_SESSION` がなければ判定する (セッションの中から動かした `claude -p`・SDK は対象外のまま)
+- ターンの途中で off にすると、そのターンの完了時に前ターンの文脈が保存され直し、on に戻した後の判定に古い依頼・回答・選択肢が渡っていた。ルーティングが止まっている間は保存しない
+- 通知だけのターン (タスクの完了通知など) が前ターンの依頼と選択肢を上書きし、続く「2で」のような返事を元の作業で判定できなかった。通知のターンでは直前の依頼と選択肢を引き継ぎ、通知への回答が新しい選択肢を出したときだけ置き換える
+- 判定に渡す依頼のコードを行数の印に置き換える処理が、`~~~` のフェンス、4つ以上のバッククォートのフェンス、`c++` や `ts title="…"` のような情報文字列を認識せず、コードの本文を Haiku に送っていた
+
 ## [1.0.1] - 2026-12-11
 
 ### Fixed

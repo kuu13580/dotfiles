@@ -1,6 +1,6 @@
 // Based on nextscape/ns-mods effort-router 0.12.1 (MIT, Copyright (c) 2026 Nextscape Inc.). See ../LICENSE.
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { ApiContentBlock, EngineInterface, Register } from 'claude-code'
 
 import { CASES } from '../evals/cases'
 import type { Level, Option } from '../types'
@@ -10,11 +10,13 @@ import { CLASSIFIER } from './rubric'
 
 // Picks the main thread's effort per prompt (low / medium / high / xhigh) with
 // one Haiku call, and rewrites each request of the turn to it. A prompt that
-// is not the person's request carries the previous level unjudged. A typed
-// /effort runs as set for one turn. A session whose effort was fixed at
-// launch (`-p`, CLAUDE_CODE_EFFORT_LEVEL, `--effort`) is left alone whole,
-// but a session routed at its first launch stays routed when resumed with
-// `--effort`. The model is never changed.
+// is not the person's request carries the previous level unjudged. A /effort
+// for this session alone stops it for the session; a saved one only changes
+// the session's effort, which the turns not judged run at. A session whose effort was fixed at
+// launch (`-p` and the SDK but the VS Code extension,
+// CLAUDE_CODE_EFFORT_LEVEL, `--effort`) is left alone whole, but a session
+// routed at its first launch stays routed when resumed with `--effort`. The
+// model is never changed.
 
 const LOG_KEY = 'log'
 const MODE_KEY = 'mode'
@@ -22,6 +24,10 @@ const LOG_LIMIT = 200
 // What each session's first launch was left as, for its resumes.
 const LAUNCHES_KEY = 'launches'
 const LAUNCH_LIMIT = 500
+
+// What /effort answers, as the conversation keeps it: "Set effort level to low
+// (this session only): …", or "(saved as your default for new sessions)".
+const EFFORT_SET = /<local-command-stdout>Set effort level to \S+ \((this session only|saved\b[^)]*)\)/
 
 const prevTurn = atom({ plugin: 'effort-router', key: 'prev' } as const, null)
 
@@ -59,14 +65,18 @@ export const register: Register = (on, options) => {
   let isOn = true
   // Why this session's effort is left as launched (skipReason), or null.
   let skip: string | null = null
-  const routing = () => isOn && skip === null
+  // Set by /effort for this session alone, until /effort-router on or a saved /effort.
+  let pinned = false
+  const active = () => isOn && skip === null
+  const routing = () => active() && !pinned
   // The status line when not routing, or null.
-  const off = () => (!isOn ? 'off (/effort applies)' : skip !== null ? `left as launched (${skip})` : null)
+  const off = () => {
+    if (!isOn) return 'off (/effort applies)'
+    if (skip !== null) return `left as launched (${skip})`
+    return pinned ? 'set by /effort for this session' : null
+  }
   // The main thread's model as its last request named it.
   let mainModel: string | undefined
-  // A /effort typed between turns: the next turn runs as set.
-  let manualNext = false
-  let current: string | undefined
   const turns = new Map<string, Turn>()
 
   on('session.start', async ($, e, next) => {
@@ -74,7 +84,7 @@ export const register: Register = (on, options) => {
     skip = await launchSkip($, e.isInteractive)
     await $.command.register({
       name: 'effort-router',
-      description: 'Per-prompt effort routing (a typed /effort runs as set for one turn): on | off | log | log clear | eval',
+      description: 'Per-prompt effort routing (a /effort for this session alone stops it): on | off | log | log clear | eval',
       argumentHint: '[on|off|log|log clear|eval]',
       immediate: true,
     })
@@ -91,10 +101,7 @@ export const register: Register = (on, options) => {
 
   // /clear and resume start another conversation in this process, with no session.start.
   on('session.end', async ($, e, next) => {
-    if (e.reason === 'clear' || e.reason === 'resume') {
-      manualNext = false
-      await update($, prevTurn, () => null)
-    }
+    if (e.reason === 'clear' || e.reason === 'resume') await update($, prevTurn, () => null)
     return next(e)
   })
 
@@ -108,26 +115,29 @@ export const register: Register = (on, options) => {
     }
     if (arg === 'on' || arg === 'off') {
       isOn = arg === 'on'
+      if (isOn) pinned = false
       // Turns run while off are not recorded, so the one before them is stale.
-      if (!isOn) await update($, prevTurn, () => null)
+      else await update($, prevTurn, () => null)
       await $.store.set(MODE_KEY, arg)
       $.ui.status(off() ?? 'on, waiting for the next prompt')
     } else if (arg !== '') {
       return { text: `unknown "${arg}" (on | off | log | log clear | eval)` }
     }
-    if (routing()) return { text: 'on (picks low/medium/high/xhigh each prompt; a typed /effort runs as set for that turn)' }
+    if (routing()) return { text: 'on (picks low/medium/high/xhigh each prompt; a /effort for this session alone stops it)' }
     return { text: isOn ? `on, but this session's effort is ${off()}` : (off() ?? '') }
   })
 
-  // A typed /effort holds for the rest of a running turn, or else the next.
-  on('command.run', { command: 'effort' }, async ($, e, next) => {
-    const ran = await next(e)
-    if (!routing() || (mainModel !== undefined && !isRouted(mainModel))) return ran
-    const turn = current ? turns.get(current) : undefined
-    if (turn) turn.why = 'manual'
-    else manualNext = true
-    $.ui.status('set by /effort')
-    return ran
+  // /effort for this session alone stops routing; a saved one goes back to it.
+  on('session.append', { door: 'command' }, async ($, e, next) => {
+    const found = e.agentId === undefined && active() ? EFFORT_SET.exec(textOf(e.message.content)) : null
+    const alone = found ? found[1] === 'this session only' : pinned
+    if (alone !== pinned) {
+      pinned = alone
+      // Turns run while pinned are not recorded, so the one before them is stale.
+      if (pinned) await update($, prevTurn, () => null)
+      $.ui.status(off() ?? 'on, waiting for the next prompt')
+    }
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   // /model names the next turn's model at once.
@@ -147,22 +157,8 @@ export const register: Register = (on, options) => {
     const prev = await read($, prevTurn)
     const prevLevel = prev?.level ?? null
     const notice = noticeOf(e.text)
-    let decision: Decision
-    if (manualNext) {
-      // A notice before the person's next prompt runs as set too.
-      if (notice === null) manualNext = false
-      decision = { level: null, why: 'manual' }
-    } else if (notice !== null) {
-      decision = { level: prevLevel, why: 'notice' }
-    } else {
-      decision = decide(await judge($, compose(e.text, prev)), prevLevel, unknownLevel)
-    }
-    // A /effort typed while the judgment ran holds for this turn.
-    if (manualNext && notice === null) {
-      manualNext = false
-      decision = { level: null, why: 'manual' }
-    }
-    current = e.turnId
+    const decision: Decision =
+      notice !== null ? { level: prevLevel, why: 'notice' } : decide(await judge($, compose(e.text, prev)), prevLevel, unknownLevel)
     turns.set(e.turnId, { ...decision, request: e.text, notice, prev: prevLevel, steps: 0, applied: null })
     if (decision.level !== null) $.ui.status(label(decision.level, decision.why, notice))
     return next(e)
@@ -173,13 +169,14 @@ export const register: Register = (on, options) => {
     const turn = e.agentId === undefined ? turns.get(e.turnId) : undefined
     if (turn === undefined) return yield* next(e)
     turn.steps += 1
-    // Turned off mid-turn, set by /effort, nothing judged or carried, a model
+    if (pinned) turn.why = 'manual'
+    // Turned off or set by /effort mid-turn, nothing judged or carried, a model
     // without effort, or one not routed: the session's effort goes as is.
-    if (!routing() || turn.why === 'manual' || turn.level === null || e.effort === undefined || !isRouted(e.model)) {
+    if (!routing() || turn.level === null || e.effort === undefined || !isRouted(e.model)) {
       const shown = turn.applied
       turn.applied = asLevel(e.effort)
       if (routing() && turn.applied !== null && turn.applied !== shown) {
-        $.ui.status(`${turn.applied} (${turn.why === 'manual' ? 'set by /effort' : turn.why === 'unknown' ? 'unknown, session effort' : 'session effort'})`)
+        $.ui.status(`${turn.applied} (${turn.why === 'unknown' ? 'unknown, session effort' : 'session effort'})`)
       }
       return yield* answered(turn, next(e))
     }
@@ -191,12 +188,17 @@ export const register: Register = (on, options) => {
     const turn = e.agentId === undefined ? turns.get(e.turnId) : undefined
     if (turn) {
       turns.delete(e.turnId)
-      if (current === e.turnId) current = undefined
-      // A turn stopped before its first request leaves the one before it to carry on from.
-      if (turn.steps > 0) {
+      // A turn stopped before its first request leaves the one before it to
+      // carry on from. Turned off mid-turn, it is stale like the turns after it.
+      if (turn.steps > 0 && routing()) {
         const final = optionsOf(e.answer)
-        const options = final.length > 0 ? final : (turn.offer ?? [])
-        await update($, prevTurn, () => ({ level: turn.applied, request: head(turn.request), answerTail: tail(e.answer), options }))
+        const offered = final.length > 0 ? final : (turn.offer ?? [])
+        // A notice is not the person's request: theirs and the options before
+        // it stay for a reply to them, unless the notice's answer offers new ones.
+        const kept = turn.notice === null ? null : await read($, prevTurn)
+        const request = kept?.request ?? head(turn.request)
+        const options = offered.length > 0 || kept === null ? offered : kept.options
+        await update($, prevTurn, () => ({ level: turn.applied, request, answerTail: tail(e.answer), options }))
       }
       const entry: LogEntry = {
         at: await $.clock.now(),
@@ -237,6 +239,8 @@ async function* answered<C, R extends { answer: string }>(turn: Turn, stream: As
   return result
 }
 
+const textOf = (content: readonly ApiContentBlock[]) => content.map(block => (block.type === 'text' ? block.text : '')).join('')
+
 // The status line after the engine's "effort-router:" prefix.
 function label(level: Level, why: Why, notice: string | null): string {
   if (why === 'auto') return level
@@ -257,8 +261,13 @@ async function judge($: EngineInterface, input: string): Promise<string | Error>
 // Why this session is left as launched (skipReason). When the command line
 // cannot be read, the session is routed.
 async function launchSkip($: EngineInterface, isInteractive: boolean): Promise<string | null> {
-  const envEffort = await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined)
-  if (!isInteractive || envEffort) return skipReason({ isInteractive, envEffort })
+  const env = {
+    envEffort: await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined),
+    entrypoint: await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined),
+    childSession: await $.env.get('CLAUDE_CODE_CHILD_SESSION').catch(() => undefined),
+  }
+  const fixed = skipReason({ isInteractive, ...env })
+  if (fixed !== null) return fixed
   let cmdline: string
   try {
     const pid = (await $.process.hookEnv())['CLAUDE_PID']
@@ -267,9 +276,9 @@ async function launchSkip($: EngineInterface, isInteractive: boolean): Promise<s
     return null
   }
   const id = await $.session.id().catch(() => undefined)
-  if (id === undefined) return skipReason({ isInteractive, cmdline })
+  if (id === undefined) return skipReason({ isInteractive, ...env, cmdline })
   const launches = ((await $.store.get(LAUNCHES_KEY).catch(() => undefined)) as Launch[] | undefined) ?? []
-  const skip = skipReason({ isInteractive, cmdline, recorded: launches.find(one => one.id === id)?.skip })
+  const skip = skipReason({ isInteractive, ...env, cmdline, recorded: launches.find(one => one.id === id)?.skip })
   // A resume fixed by `--effort` with no record may be a restore passing the
   // last effort, not how the session began, so it records nothing.
   if (!isResumed(cmdline) || skip === null) await remember($, id, skip).catch(() => undefined)

@@ -77,13 +77,29 @@ export function isResumed(cmdline: string | undefined): boolean {
   return flagged(argsOf(cmdline), '--resume', '-r', '--continue', '-c')
 }
 
+// The VS Code extension runs a person's session the way the SDK does, not
+// interactive to the engine. It launches with CLAUDE_CODE_ENTRYPOINT set and
+// CLAUDE_CODE_CHILD_SESSION removed; a `claude -p` or SDK run started from a
+// session's tools inherits the entrypoint, but with CLAUDE_CODE_CHILD_SESSION.
+const VSCODE_ENTRYPOINT = 'claude-vscode'
+
+type LaunchFacts = {
+  isInteractive: boolean
+  entrypoint?: string
+  childSession?: string
+  envEffort?: string
+  cmdline?: string
+  recorded?: string | null
+}
+
 // Why the session's effort is left as launched, or null to route it. A `--bg`
 // session's process does not carry its launch's arguments, so it is routed
 // even when launched with `--effort`. `recorded`: what the session's first
 // launch was left as (null: routed), undefined when nothing is recorded; a
 // session routed at its first launch stays routed when resumed with `--effort`.
-export function skipReason(launch: { isInteractive: boolean; envEffort?: string; cmdline?: string; recorded?: string | null }): string | null {
-  if (!launch.isInteractive) return 'claude -p'
+export function skipReason(launch: LaunchFacts): string | null {
+  const inVSCode = launch.entrypoint === VSCODE_ENTRYPOINT && !launch.childSession
+  if (!launch.isInteractive && !inVSCode) return 'claude -p'
   if (launch.envEffort) return 'CLAUDE_CODE_EFFORT_LEVEL'
   if (!flagged(argsOf(launch.cmdline), '--effort')) return null
   return launch.recorded === null ? null : '--effort'
@@ -156,7 +172,8 @@ export function optionsOf(answer: string): Option[] {
 export function compact(text: string): string {
   return text
     .replace(/\r\n?/g, '\n')
-    .replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang: string, body: string) => {
+    .replace(/^[ \t]*(`{3,}|~{3,})[ \t]*([^\n]*)\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm, (_, _fence: string, info: string, body: string) => {
+      const lang = info.split(/\s/)[0] ?? ''
       const lines = body.split('\n').filter(Boolean).length
       return `[code${lang ? `: ${lang}` : ''} ${lines} lines]`
     })

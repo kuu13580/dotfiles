@@ -111,6 +111,15 @@ describe('route', () => {
     expect(out).not.toContain('a.ts')
   })
 
+  test('tilde fences and info strings beyond a word become markers too', () => {
+    const text = ['見て', '~~~c++', 'int a;', '~~~', '```ts title="x.ts"', 'const a = 1', '```', '````md', '```js', 'x()', '```', '````'].join('\n')
+    const out = compact(text)
+    expect(out).toContain('[code: c++ 1 lines]')
+    expect(out).toContain('[code: ts 1 lines]')
+    expect(out).toContain('[code: md 3 lines]')
+    expect(out).not.toMatch(/int a|const a|x\(\)/)
+  })
+
   test('the classifier reads the previous excerpts and this request, clipped to its head and tail', () => {
     const request = `${'あ'.repeat(700)}${'い'.repeat(300)}`
     const out = compose(request, { ...prevTurn(), request: '設計して', answerTail: '…どちらで進めますか？' })
@@ -136,6 +145,16 @@ describe('route', () => {
     // A prompt's own line reading --effort is not the flag
     expect(skipReason({ isInteractive: true, cmdline: 'claude\x1f次の行を説明して\n--effort\x1f' })).toBeNull()
     expect(skipReason({ isInteractive: true })).toBeNull()
+  })
+
+  test('a VS Code session is routed; a -p or SDK run started from a session is not', () => {
+    const vscode = { isInteractive: false, entrypoint: 'claude-vscode' }
+    expect(skipReason(vscode)).toBeNull()
+    expect(skipReason({ ...vscode, cmdline: 'claude\x1f--effort\x1fhigh\x1f' })).toBe('--effort')
+    expect(skipReason({ ...vscode, envEffort: 'high' })).toBe('CLAUDE_CODE_EFFORT_LEVEL')
+    // a run started from a session's tools inherits the entrypoint, with CLAUDE_CODE_CHILD_SESSION
+    expect(skipReason({ ...vscode, childSession: '1' })).toBe('claude -p')
+    expect(skipReason({ isInteractive: false, entrypoint: 'sdk-ts' })).toBe('claude -p')
   })
 
   test('--effort follows how the first launch left the session', () => {
