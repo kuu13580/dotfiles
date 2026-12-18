@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 記録に未反映の作業があるかを判定する。エージェントによらない共通の判定で、入力の作り方は入口ごとに持つ。
 #
-# usage: <events> | pending.sh <記録済みの時刻 (epoch 秒)>
+# usage: <events> | pending.sh <記録済みの時刻 (epoch 秒。小数可)>
 # stdin は新しい順の JSON Lines。各入口が自分の会話ログをこの形に直して渡す
 #   {"k":"tool","id":"…","name":"Edit","cls":"edit|research|other","ts":<epoch>}  記録に数えるツール使用
 #   {"k":"prompt","ts":<epoch>}  ユーザー発言 (ターンの区切り)
@@ -17,6 +17,8 @@ MIN_TOOL_USES=5
 MTIME=${1:?usage: pending.sh <recorded_at>}
 
 jq -nc --argjson m "$MTIME" --argjson min "$MIN_TOOL_USES" '
+  # mtime が秒でしか取れない環境 (stat の小数秒が無い・秒精度のファイルシステム) では、作業の時刻も秒で比べる
+  def ts: (.ts // 0) | if ($m | floor) == $m then floor else . end;
   def summarize:
     unique_by(.id)
     | (map(select(.cls == "edit"))) as $e
@@ -26,7 +28,7 @@ jq -nc --argjson m "$MTIME" --argjson min "$MIN_TOOL_USES" '
         (if length >= $min then "ツール使用 \(length) 回" else empty end) ] as $reasons
     | if ($reasons | length) > 0 then {reasons: $reasons, last_work: (map(.ts) | max)} else empty end;
   label $out
-  | foreach ((inputs | if .k == "boundary" or (.ts // 0) <= $m then {k: "end"} else . end), {k: "end"}) as $e
+  | foreach ((inputs | if .k == "boundary" or ts <= $m then {k: "end"} else . end), {k: "end"}) as $e
       ({cur: [], closed: null};
        if $e.k == "tool" then .cur += [$e] | .closed = null else .closed = .cur | .cur = [] end;
        if .closed == null then empty

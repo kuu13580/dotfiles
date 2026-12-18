@@ -14,11 +14,17 @@ GH_REPO=$(github_repo) || GH_REPO=""
 # ---------------------------------------------------------------- 途中引き継ぎ
 if in_rebase; then
   rd=$(rebase_dir)
-  unmerged=$(git diff --name-only --diff-filter=U | to_json_array)
+  unmerged=$(unmerged_paths | to_json_array)
   # マーカーが無いのに unmerged = rerere が当てた or ユーザーが編集して未 add
-  no_marker=$(git diff --name-only --diff-filter=U | while IFS= read -r f; do
+  no_marker=$(unmerged_paths | while IFS= read -r f; do
     [ -f "$f" ] && ! grep -qE '^<{7}( |$)' "$f" && echo "$f"
   done | to_json_array)
+  # この停止で add された解消 = ユーザーの add か rerere.autoupdate。前回このスキルが止めた時点で自分で解消していたものは除く
+  skill_resolved="$(state_dir)/resolved-by-skill"
+  resolved=$(resolved_paths | awk 'FILENAME == ARGV[1] { own[$0] = 1; next } !own[$0]' \
+    <(if [ -f "$skill_resolved" ] && [ "$(head -n 1 "$skill_resolved")" = "$(git rev-parse -q --verify REBASE_HEAD)" ]; then sed 1d "$skill_resolved"; fi) - | to_json_array)
+  # 手で始めた --update-refs の rebase は todo に ref の更新が入っていて、引き継いでも止められない
+  update_refs=$(sed -n 's#^refs/heads/##p' "$rd/update-refs" 2>/dev/null | to_json_array)
   jq -n \
     --arg branch "$(rebase_branch)" \
     --arg onto "$(cat "$rd/onto" 2>/dev/null)" \
@@ -26,11 +32,13 @@ if in_rebase; then
     --arg msgnum "$(cat "$rd/msgnum" 2>/dev/null)" \
     --arg end "$(cat "$rd/end" 2>/dev/null)" \
     --argjson has_state "$([ -f "$(state_file)" ] && echo true || echo false)" \
-    --argjson unmerged "$unmerged" --argjson no_marker "$no_marker" \
+    --argjson unmerged "$unmerged" --argjson no_marker "$no_marker" --argjson resolved "$resolved" \
+    --argjson update_refs "$update_refs" \
     --arg repo "$GH_REPO" \
     '{mode: "resume", branch: $branch, onto: $onto, orig_head: $orig_head,
       progress: "\($msgnum)/\($end)", has_state: $has_state,
-      unmerged: $unmerged, unmerged_without_markers: $no_marker,
+      unmerged: $unmerged, unmerged_without_markers: $no_marker, resolved_in_index: $resolved,
+      update_refs: $update_refs,
       github_repo: (if $repo == "" then null else $repo end)}'
   exit 0
 fi
@@ -104,7 +112,7 @@ conflict=false
 # base..HEAD の途中を指している他ブランチ (--update-refs は使わないので置き去りになる)
 MB=$(git merge-base HEAD "$BASE")
 mids=$(git for-each-ref --format='%(objectname) %(refname:short)' refs/heads | \
-  awk 'NR == FNR { own[$1] = 1; next } own[$1] { print $2 }' <(git rev-list "$MB..HEAD~1" 2>/dev/null) - | to_json_array)
+  awk 'FILENAME == ARGV[1] { own[$1] = 1; next } own[$1] { print $2 }' <(git rev-list "$MB..HEAD~1" 2>/dev/null) - | to_json_array)
 
 jq -n \
   --arg branch "$BRANCH" --arg head "$(git rev-parse HEAD)" \

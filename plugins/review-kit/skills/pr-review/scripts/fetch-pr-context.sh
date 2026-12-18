@@ -89,6 +89,12 @@ same_repo=$([[ "$target_repo" == "$current_repo" ]] && echo true || echo false)
 on_head=$([[ "$same_repo" == "true" && "$current_branch" == "$head_ref" ]] && echo true || echo false)
 head_matches=$([[ "$on_head" == "true" && "$current_oid" == "$(echo "$pr" | jq -r '.headRefOid')" ]] && echo true || echo false)
 
+# realpath は macOS 12 以前に無いため、無ければディレクトリだけ pwd -P で実体にする
+real_path() {
+  if command -v realpath >/dev/null 2>&1; then realpath "$1"
+  else printf '%s/%s\n' "$(cd "$(dirname "$1")" && pwd -P)" "$(basename "$1")"; fi
+}
+
 # --- 規約ファイル候補 (変更ファイルの祖先 CLAUDE.md も含む)。別リポジトリの PR には手元の規約を渡さない ---
 rule_files='[]'
 [[ "$same_repo" == "true" ]] && rule_files=$(
@@ -97,9 +103,9 @@ rule_files='[]'
       [[ -f "$repo_root/$p" ]] && echo "$p"
     done
     for d in .claude/rules agent/instructions .github/instructions .cursor/rules; do
-      # 規約ディレクトリ同士が symlink で繋がっている場合があるため realpath で重複を潰す
-      [[ -d "$repo_root/$d" ]] && find -L "$repo_root/$d" -maxdepth 2 -type f \( -name '*.md' -o -name '*.mdc' \) -exec realpath {} \; \
-        | sed "s|^$repo_root/||"
+      # 規約ディレクトリ同士が symlink で繋がっている場合があるため実体のパスで重複を潰す
+      [[ -d "$repo_root/$d" ]] && find -L "$repo_root/$d" -maxdepth 2 -type f \( -name '*.md' -o -name '*.mdc' \) \
+        | while IFS= read -r f; do real_path "$f"; done | sed "s|^$repo_root/||"
     done
     echo "$pr" | jq -r '.files.nodes[].path' | while read -r f; do
       d=$(dirname "$f")

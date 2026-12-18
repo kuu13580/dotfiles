@@ -71,8 +71,13 @@ fi
 # ~/.claude 配下は sensitive 扱いで、権限ルールを足しても -p では書き込めない。作業用コピーを編集させてから書き戻す。
 # 権限ルールは実パスで照合されるため、symlink (macOS の /var → /private/var) を解決しておく
 # mktemp が失敗して空のまま cd "" すると、bash 5.2 では現在地 (プロジェクト) が WORK になり trap で消えるため、作れたことを確かめる
-WORK="" SNAP="" OUT="" ERR="" KEEP_WORK=""
-cleanup() { for p in "$SNAP" "$OUT" "$ERR"; do [ -n "$p" ] && rm -rf "$p"; done; [ -n "$WORK" ] && [ -z "$KEEP_WORK" ] && rm -rf "$WORK"; }
+WORK="" SNAP="" OUT="" ERR="" KEEP_WORK="" TMP=""
+CHANGED=()
+cleanup() {
+  for p in "$SNAP" "$OUT" "$ERR"; do [ -n "$p" ] && rm -rf "$p"; done; [ -n "$WORK" ] && [ -z "$KEEP_WORK" ] && rm -rf "$WORK"
+  # 書き戻しの途中で止められたときの一時ファイル (名前が実行ごとに違い、後の実行では上書きされないため)
+  [ -z "$TMP" ] || for f in ${CHANGED[@]+"${CHANGED[@]}"}; do rm -f "$DIR/$f$TMP"; done
+}
 trap cleanup EXIT
 t=$(mktemp -d) && [ -d "$t" ] && WORK=$(cd "$t" && pwd -P) && [ "$WORK" != "$PWD" ] \
   && SNAP=$(mktemp -d) && [ -d "$SNAP" ] && OUT=$(mktemp) && ERR=$(mktemp) \
@@ -119,26 +124,30 @@ STRAY=$(cd "$WORK" && find . -type f | sed 's|^\./||' | grep -vxF -f <(pc_files 
 # 起動時の写し (SNAP) と比べ、分身が変えたファイルと、実行中に別のセッションが変えたファイルを分ける。
 # mtime は秒単位で同じ秒の書き込みを見逃すため、内容で比べる
 same() { if [ -f "$1" ]; then [ -f "$2" ] && cmp -s "$1" "$2"; else [ ! -f "$2" ]; fi; }
+conflicts() { { pc_files "$SNAP"; pc_files "$DIR"; } | sort -u | while IFS= read -r f; do same "$DIR/$f" "$SNAP/$f" || printf '%s\n' "$f"; done; }
 CHANGED=()
 CONFLICT=()
 WRITTEN=()
-while IFS= read -r f; do
-  same "$WORK/$f" "$SNAP/$f" || CHANGED+=("$f")
-  same "$DIR/$f" "$SNAP/$f" || CONFLICT+=("$f")
-done < <({ pc_files "$WORK"; pc_files "$SNAP"; pc_files "$DIR"; } | sort -u)
+while IFS= read -r f; do same "$WORK/$f" "$SNAP/$f" || CHANGED+=("$f"); done < <({ pc_files "$WORK"; pc_files "$SNAP"; } | sort -u)
+while IFS= read -r f; do CONFLICT+=("$f"); done < <(conflicts)
 # 一部だけ書き戻すと、索引から詳細や archive へ移した内容がどのファイルにも残らないことがあるため、衝突があれば何も書き戻さない
 # 一時ファイルへ全部コピーできてから rename で置き換え、コピーの失敗で一部だけ変わるのを防ぐ
 if [ ${#CHANGED[@]} -gt 0 ] && [ ${#CONFLICT[@]} -eq 0 ]; then
   ok=1
+  # 一時ファイル名は実行ごとに分ける (並行する PreCompact が互いの一時ファイルを書き戻さないため)
+  TMP=".pc-tmp.$$"
   mkdir -p "$DIR/topics" || ok=0
-  for f in "${CHANGED[@]}"; do [ "$ok" = 1 ] && { cp "$WORK/$f" "$DIR/$f.pc-tmp" || ok=0; }; done
+  for f in "${CHANGED[@]}"; do [ "$ok" = 1 ] && { cp "$WORK/$f" "$DIR/$f$TMP" || ok=0; }; done
+  # コピーの間に別のセッションが書いた分を上書きしないよう、置き換えの直前にもう一度確かめる
+  [ "$ok" != 1 ] || while IFS= read -r f; do CONFLICT+=("$f"); done < <(conflicts)
   # 索引を最後に置き換える。途中で止まっても、索引が指す詳細が無い状態にしない
   ORDERED=() INDEX_CHANGED=""
   for f in "${CHANGED[@]}"; do if [ "$f" = CONTEXT.md ]; then INDEX_CHANGED=1; else ORDERED+=("$f"); fi; done
   [ -z "$INDEX_CHANGED" ] || ORDERED+=(CONTEXT.md)
-  for f in "${ORDERED[@]}"; do [ "$ok" = 1 ] && { mv -f "$DIR/$f.pc-tmp" "$DIR/$f" && WRITTEN+=("$f") || ok=0; }; done
+  [ ${#CONFLICT[@]} -gt 0 ] || for f in "${ORDERED[@]}"; do [ "$ok" = 1 ] && { mv -f "$DIR/$f$TMP" "$DIR/$f" && WRITTEN+=("$f") || ok=0; }; done
+  [ ${#CONFLICT[@]} -eq 0 ] || for f in "${CHANGED[@]}"; do rm -f "$DIR/$f$TMP"; done
   if [ "$ok" != 1 ]; then
-    for f in "${CHANGED[@]}"; do rm -f "$DIR/$f.pc-tmp"; done
+    for f in "${CHANGED[@]}"; do rm -f "$DIR/$f$TMP"; done
     KEEP_WORK=1
     fail "書き戻しに失敗。分身の結果は ${WORK} に残した (書き戻せたもの: ${WRITTEN[*]:-なし})"
   fi
