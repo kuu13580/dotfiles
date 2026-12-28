@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-28
+
+### Changed
+
+- pr-review: 修正確認の報告の表を `# | 状態 | 指摘 | 対応 | 規模` にした。規模は差分をしっかり読むべきかの目安で、行数ではなく前提や設計が変わったかで付ける。指摘は思い出せる一文、対応は実装者の直し方 (返信だけならその要約) で書き、残っているものを上に並べる。場所・commit・確かめ方は表から外してメモに残す
+- pr-review: Resolve・返信の承認を取るとき、対象を番号と指摘の一文を併記して挙げる
+
 ## [1.0.0] - 2026-12-09
 
 ### Changed
