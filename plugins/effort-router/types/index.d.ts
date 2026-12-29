@@ -4,12 +4,14 @@ export type Level = 'low' | 'medium' | 'high' | 'xhigh'
 export type Option = { key: string; text: string }
 
 // The previous main-thread turn, for judging the next: the level it ran at,
-// short excerpts of its request and answer, and the options it offered.
+// short excerpts of its request and answer, the options it offered, and the
+// items it labelled ("A-3", "Q46", "#1").
 export type Prev = {
   level: Level | null
   request: string
   answerTail: string
   options: Option[]
+  named?: Option[]
 }
 
 declare module 'claude-code' {

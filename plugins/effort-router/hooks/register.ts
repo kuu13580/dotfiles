@@ -4,7 +4,7 @@ import type { ApiContentBlock, EngineInterface, Register } from 'claude-code'
 
 import { CASES } from '../evals/cases'
 import type { Level, Option } from '../types'
-import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, LEVELS, asLevel, compose, decide, head, isResumed, isRouted, noticeOf, optionsOf, skipReason, tail } from './route'
+import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, LEVELS, asLevel, compose, decide, head, isResumed, isRouted, mergeNamed, namedOf, noticeOf, optionsOf, skipReason, tail } from './route'
 import type { Decision, Why } from './route'
 import { CLASSIFIER } from './rubric'
 
@@ -37,6 +37,8 @@ type Turn = Decision & {
   // The options the last step that offered any offered: a closing line
   // after a tool call ends the turn's answer without them.
   offer?: Option[]
+  // The labelled items of every step.
+  named: Option[]
   // The previous turn's level when this one started.
   prev: Level | null
   steps: number
@@ -171,7 +173,7 @@ export const register: Register = (on, options) => {
     const notice = noticeOf(e.text)
     const decision: Decision =
       notice !== null ? { level: prevLevel, why: 'notice' } : decide(await judge($, compose(e.text, prev)), prevLevel, unknownLevel)
-    turns.set(e.turnId, { ...decision, request: e.text, notice, prev: prevLevel, steps: 0, applied: null })
+    turns.set(e.turnId, { ...decision, request: e.text, notice, prev: prevLevel, named: [], steps: 0, applied: null })
     if (decision.level !== null) $.ui.status(label(decision.level, decision.why, notice))
     return next(e)
   })
@@ -205,12 +207,13 @@ export const register: Register = (on, options) => {
       if (turn.steps > 0 && routing()) {
         const final = optionsOf(e.answer)
         const offered = final.length > 0 ? final : (turn.offer ?? [])
-        // A notice is not the person's request: theirs and the options before
+        // A notice is not the person's request: theirs and the choices before
         // it stay for a reply to them, unless the notice's answer offers new ones.
         const kept = turn.notice === null ? null : await read($, prevTurn)
         const request = kept?.request ?? head(turn.request)
         const options = offered.length > 0 || kept === null ? offered : kept.options
-        await update($, prevTurn, () => ({ level: turn.applied, request, answerTail: tail(e.answer), options }))
+        const named = mergeNamed(kept?.named ?? [], mergeNamed(turn.named, namedOf(e.answer)))
+        await update($, prevTurn, () => ({ level: turn.applied, request, answerTail: tail(e.answer), options, named }))
       }
       const entry: LogEntry = {
         at: await $.clock.now(),
@@ -243,11 +246,12 @@ async function rewrite<T>($: EngineInterface, key: string, change: (value: T | u
   }
 }
 
-// The step's response as is; the options it offers kept on the turn.
+// The step's response as is; the options and labelled items in it kept on the turn.
 async function* answered<C, R extends { answer: string }>(turn: Turn, stream: AsyncGenerator<C, R>): AsyncGenerator<C, R> {
   const result = yield* stream
   const options = optionsOf(result.answer)
   if (options.length > 0) turn.offer = options
+  turn.named = mergeNamed(turn.named, namedOf(result.answer))
   return result
 }
 

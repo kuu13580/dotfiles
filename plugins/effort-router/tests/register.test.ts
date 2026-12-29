@@ -248,6 +248,17 @@ describe('effort-router', () => {
     expect(seen.inputs[3]).toContain('[prev_options] 1: コミットする | 2: 続けて直す | 3: 終了する')
   })
 
+  test('items labelled out of the answer\'s tail reach the judgment, past a closing line and a notice', async ($, on) => {
+    const seen = world(on, ['high', 'low', 'medium'])
+    const offer = `A-1 誤字を直す\nA-2 並び順を変える\n\n${'説明。'.repeat(200)}`
+    await turn($, LONG, { steps: 2, texts: [offer, 'A-1 は記録済み。'], answer: 'A-1 は記録済み。' })
+    await turn($, NOTICE, { answer: '#12 の CI が通りました。' })
+    await turn($, 'A-2 おけ', { answer: '変えました。' })
+    expect(seen.inputs[1]).toContain('[prev_options] A-2: 並び順を変える')
+    await turn($, 'A-1 おけ')
+    expect(seen.inputs[2]).not.toContain('\n[prev_options] ')
+  })
+
   test('a turn stopped before its first request leaves the one before it to carry on from', async ($, on) => {
     const seen = world(on, ['high', 'low'])
     await turn($, LONG)
