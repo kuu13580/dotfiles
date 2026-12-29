@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { LEVELS, asLevel, compact, compose, decide, isResumed, isRouted, levelOf, noticeOf, optionsOf, skipReason, tail } from '../hooks/route'
+import { LEVELS, asLevel, compact, compose, decide, isResumed, isRouted, levelOf, namedOf, noticeOf, optionsOf, skipReason, tail } from '../hooks/route'
 import type { Prev } from '../types'
 
 const ANSWER = [
@@ -96,6 +96,53 @@ describe('route', () => {
     expect(optionsOf('1. 残す\n2. 消す\n\n```text\n1. 手順の一行目\n2. 手順の二行目\n```').map(one => one.text)).toEqual(['残す', '消す'])
   })
 
+  test('labelled items are read from the start of a line, whatever marks lead it', () => {
+    expect(namedOf('- **A-1** 誤字を直す\n### A-2. 並び順を変える\n| Q46 | 期限を確かめる |\n#1 ログを足す\n**A-3（推奨）**: 監査する')).toEqual([
+      { key: 'A-1', text: '誤字を直す' },
+      { key: 'A-2', text: '並び順を変える' },
+      { key: 'Q46', text: '期限を確かめる' },
+      { key: '#1', text: 'ログを足す' },
+      { key: 'A-3', text: '（推奨）: 監査する' },
+    ])
+    expect(namedOf('Ａ－１ 直す\n＃２ 消す').map(one => one.key)).toEqual(['A-1', '#2'])
+  })
+
+  test('a labelled item takes the three lines after it, up to the next item', () => {
+    expect(namedOf('A-1 設定\n一\n二\n三\n四\nA-2 実装\n五')).toEqual([
+      { key: 'A-1', text: '設定 一 二 三' },
+      { key: 'A-2', text: '実装 五' },
+    ])
+    expect(namedOf('- A-1 直す\n\n以上です。')).toEqual([{ key: 'A-1', text: '直す' }])
+    expect(namedOf('- A-1 直す\n### 次の節\n監査する')).toEqual([{ key: 'A-1', text: '直す' }])
+    expect(namedOf('### A-1 検索\n\n順序が不定。\n\n推奨: 日付順\n\n---\n以上')).toEqual([{ key: 'A-1', text: '検索 順序が不定。 推奨: 日付順' }])
+    expect(namedOf(`A-1 ${'あ'.repeat(200)}`)[0]!.text).toBe(`${'あ'.repeat(150)}…`)
+  })
+
+  test('of the lines with one label, the longest is the item', () => {
+    expect(namedOf('**A-3 だけ確認です。**\n\n| A-3 | 高 |\n\n- A-3 認証まわりを監査して、抜けを洗い出す\n\nA-3 は推奨です。')).toEqual([
+      { key: 'A-3', text: '認証まわりを監査して、抜けを洗い出す' },
+    ])
+  })
+
+  test('labels after a list number, a checkbox or in a link are items', () => {
+    expect(namedOf('1. **A-1** 直す\n- [x] A-2 消す\n- [#12](https://example.com/pull/12) 移す')).toEqual([
+      { key: 'A-1', text: '直す' },
+      { key: 'A-2', text: '消す' },
+      { key: '#12', text: '移す' },
+    ])
+  })
+
+  test('labels inside a line, in code, or part of a longer name are not items', () => {
+    expect(namedOf('次は A-1 です\n```\nA-2 x\n```\nTODO7 y\n# 1 見出し\nA-1-2 z\nUTF-8 w')).toEqual([])
+  })
+
+  test('a reply that names labelled items is judged with them ahead of the options', () => {
+    const prev = { ...prevTurn(), named: namedOf('A-1 直す\nA-2 消す\nA-12 足す\n#1 書く') }
+    expect(compose('A-2 おけ、＃１も', prev)).toContain('\n[prev_options] A-2: 消す | #1: 書く | 1: 案2で')
+    expect(compose('A-9 おけ', prev)).toContain('\n[prev_options] 1: 案2で')
+    expect(compose('全部おけ', prev)).toContain('\n[prev_options] 1: 案2で')
+  })
+
   test('a short reply goes as typed, with the options the previous answer offered', () => {
     const out = compose('3で', prevTurn())
     expect(out).toContain('[prev_options] 1: 案2で実装を進める（3ファイル変更） | 2: 設計を見直す | 3: git commit して終了')
@@ -152,7 +199,10 @@ describe('route', () => {
     expect(skipReason(vscode)).toBeNull()
     expect(skipReason({ ...vscode, cmdline: 'claude\x1f--effort\x1fhigh\x1f' })).toBe('--effort')
     expect(skipReason({ ...vscode, envEffort: 'high' })).toBe('CLAUDE_CODE_EFFORT_LEVEL')
-    // a run started from a session's tools inherits the entrypoint, with CLAUDE_CODE_CHILD_SESSION
+    // a run started from a session's tools, hooks or status line inherits the entrypoint, with both
+    expect(skipReason({ ...vscode, claudeCode: '1', childSession: '1' })).toBe('claude -p')
+    // from its MCP servers, with CLAUDECODE alone
+    expect(skipReason({ ...vscode, claudeCode: '1' })).toBe('claude -p')
     expect(skipReason({ ...vscode, childSession: '1' })).toBe('claude -p')
     expect(skipReason({ isInteractive: false, entrypoint: 'sdk-ts' })).toBe('claude -p')
   })

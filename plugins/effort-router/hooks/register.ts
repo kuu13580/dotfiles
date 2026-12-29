@@ -4,7 +4,7 @@ import type { ApiContentBlock, EngineInterface, Register } from 'claude-code'
 
 import { CASES } from '../evals/cases'
 import type { Level, Option } from '../types'
-import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, LEVELS, asLevel, compose, decide, head, isResumed, isRouted, noticeOf, optionsOf, skipReason, tail } from './route'
+import { JUDGE_TIMEOUT_MS, LAUNCH_SCRIPT, LEVELS, asLevel, compose, decide, head, isResumed, isRouted, mergeNamed, namedOf, noticeOf, optionsOf, skipReason, tail } from './route'
 import type { Decision, Why } from './route'
 import { CLASSIFIER } from './rubric'
 
@@ -25,9 +25,9 @@ const LOG_LIMIT = 200
 const LAUNCHES_KEY = 'launches'
 const LAUNCH_LIMIT = 500
 
-// What /effort answers, as the conversation keeps it: "Set effort level to low
-// (this session only): …", or "(saved as your default for new sessions)".
-const EFFORT_SET = /<local-command-stdout>Set effort level to \S+ \((this session only|saved\b[^)]*)\)/
+// A command's rows come in order: its name, then its answer.
+const COMMAND_NAME = /<command-name>\/?([^<\s]+)\s*<\/command-name>/
+const COMMAND_OUT = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/
 
 const prevTurn = atom({ plugin: 'effort-router', key: 'prev' } as const, null)
 
@@ -37,6 +37,8 @@ type Turn = Decision & {
   // The options the last step that offered any offered: a closing line
   // after a tool call ends the turn's answer without them.
   offer?: Option[]
+  // The labelled items of every step.
+  named: Option[]
   // The previous turn's level when this one started.
   prev: Level | null
   steps: number
@@ -67,13 +69,18 @@ export const register: Register = (on, options) => {
   let skip: string | null = null
   // Set by /effort for this session alone, until /effort-router on or a saved /effort.
   let pinned = false
+  // Pinned by an /effort answer that set a level but said neither how.
+  let unread = false
+  // The next command answer is /effort's.
+  let afterEffort = false
   const active = () => isOn && skip === null
   const routing = () => active() && !pinned
   // The status line when not routing, or null.
   const off = () => {
     if (!isOn) return 'off (/effort applies)'
     if (skip !== null) return `left as launched (${skip})`
-    return pinned ? 'set by /effort for this session' : null
+    if (!pinned) return null
+    return unread ? 'set by /effort (output not recognized)' : 'set by /effort for this session'
   }
   // The main thread's model as its last request named it.
   let mainModel: string | undefined
@@ -115,7 +122,7 @@ export const register: Register = (on, options) => {
     }
     if (arg === 'on' || arg === 'off') {
       isOn = arg === 'on'
-      if (isOn) pinned = false
+      if (isOn) pinned = unread = false
       // Turns run while off are not recorded, so the one before them is stale.
       else await update($, prevTurn, () => null)
       await $.store.set(MODE_KEY, arg)
@@ -129,12 +136,19 @@ export const register: Register = (on, options) => {
 
   // /effort for this session alone stops routing; a saved one goes back to it.
   on('session.append', { door: 'command' }, async ($, e, next) => {
-    const found = e.agentId === undefined && active() ? EFFORT_SET.exec(textOf(e.message.content)) : null
-    const alone = found ? found[1] === 'this session only' : pinned
-    if (alone !== pinned) {
-      pinned = alone
+    if (e.agentId !== undefined || !active()) return next(e)
+    const text = textOf(e.message.content)
+    const name = COMMAND_NAME.exec(text)
+    if (name) afterEffort = name[1] === 'effort'
+    const out = afterEffort ? COMMAND_OUT.exec(text) : null
+    const set = out ? effortSet(out[1] ?? '') : null
+    if (out) afterEffort = false
+    if (set !== null && (set !== 'saved' || pinned)) {
+      const was = pinned
+      pinned = set !== 'saved'
+      unread = set === 'unknown'
       // Turns run while pinned are not recorded, so the one before them is stale.
-      if (pinned) await update($, prevTurn, () => null)
+      if (pinned && !was) await update($, prevTurn, () => null)
       $.ui.status(off() ?? 'on, waiting for the next prompt')
     }
     return next(e)
@@ -159,7 +173,7 @@ export const register: Register = (on, options) => {
     const notice = noticeOf(e.text)
     const decision: Decision =
       notice !== null ? { level: prevLevel, why: 'notice' } : decide(await judge($, compose(e.text, prev)), prevLevel, unknownLevel)
-    turns.set(e.turnId, { ...decision, request: e.text, notice, prev: prevLevel, steps: 0, applied: null })
+    turns.set(e.turnId, { ...decision, request: e.text, notice, prev: prevLevel, named: [], steps: 0, applied: null })
     if (decision.level !== null) $.ui.status(label(decision.level, decision.why, notice))
     return next(e)
   })
@@ -193,12 +207,13 @@ export const register: Register = (on, options) => {
       if (turn.steps > 0 && routing()) {
         const final = optionsOf(e.answer)
         const offered = final.length > 0 ? final : (turn.offer ?? [])
-        // A notice is not the person's request: theirs and the options before
+        // A notice is not the person's request: theirs and the choices before
         // it stay for a reply to them, unless the notice's answer offers new ones.
         const kept = turn.notice === null ? null : await read($, prevTurn)
         const request = kept?.request ?? head(turn.request)
         const options = offered.length > 0 || kept === null ? offered : kept.options
-        await update($, prevTurn, () => ({ level: turn.applied, request, answerTail: tail(e.answer), options }))
+        const named = mergeNamed(kept?.named ?? [], mergeNamed(turn.named, namedOf(e.answer)))
+        await update($, prevTurn, () => ({ level: turn.applied, request, answerTail: tail(e.answer), options, named }))
       }
       const entry: LogEntry = {
         at: await $.clock.now(),
@@ -231,15 +246,29 @@ async function rewrite<T>($: EngineInterface, key: string, change: (value: T | u
   }
 }
 
-// The step's response as is; the options it offers kept on the turn.
+// The step's response as is; the options and labelled items in it kept on the turn.
 async function* answered<C, R extends { answer: string }>(turn: Turn, stream: AsyncGenerator<C, R>): AsyncGenerator<C, R> {
   const result = yield* stream
   const options = optionsOf(result.answer)
   if (options.length > 0) turn.offer = options
+  turn.named = mergeNamed(turn.named, namedOf(result.answer))
   return result
 }
 
-const textOf = (content: readonly ApiContentBlock[]) => content.map(block => (block.type === 'text' ? block.text : '')).join('')
+const textOf = (content: string | readonly ApiContentBlock[]) =>
+  typeof content === 'string' ? content : content.map(block => (block.type === 'text' ? block.text : '')).join('')
+
+// How an /effort answer leaves the session, by its first line: "Set effort
+// level to low (this session only): …", "(saved as your default for new
+// sessions)", "Effort level set to auto" (saved too). null when it set no
+// level (help, a typo, ultracode).
+function effortSet(out: string): 'saved' | 'session' | 'unknown' | null {
+  const line = out.trimStart().split('\n')[0] ?? ''
+  const how = line.split(':')[0] ?? ''
+  if (!/\bset\b/i.test(how) || !/\beffort\b/i.test(how) || !/\b(?:low|medium|high|xhigh|max|auto)\b/i.test(how)) return null
+  if (/\bsession\b/i.test(how)) return 'session'
+  return /\b(?:saved|default|auto)\b/i.test(how) ? 'saved' : 'unknown'
+}
 
 // The status line after the engine's "effort-router:" prefix.
 function label(level: Level, why: Why, notice: string | null): string {
@@ -264,6 +293,7 @@ async function launchSkip($: EngineInterface, isInteractive: boolean): Promise<s
   const env = {
     envEffort: await $.env.get('CLAUDE_CODE_EFFORT_LEVEL').catch(() => undefined),
     entrypoint: await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined),
+    claudeCode: await $.env.get('CLAUDECODE').catch(() => undefined),
     childSession: await $.env.get('CLAUDE_CODE_CHILD_SESSION').catch(() => undefined),
   }
   const fixed = skipReason({ isInteractive, ...env })

@@ -13,6 +13,9 @@ export const JUDGE_TIMEOUT_MS = 4_000
 
 const MAX_OPTIONS = 10
 const OPTION_CHARS = 150
+const MAX_NAMED = 30
+// The lines after an item's own that are read with it.
+const NAMED_MORE_LINES = 3
 
 const PREV_REQUEST_CHARS = 100
 const ANSWER_TAIL_CHARS = 300
@@ -79,13 +82,14 @@ export function isResumed(cmdline: string | undefined): boolean {
 
 // The VS Code extension runs a person's session the way the SDK does, not
 // interactive to the engine. It launches with CLAUDE_CODE_ENTRYPOINT set and
-// CLAUDE_CODE_CHILD_SESSION removed; a `claude -p` or SDK run started from a
-// session's tools inherits the entrypoint, but with CLAUDE_CODE_CHILD_SESSION.
+// CLAUDECODE and CLAUDE_CODE_CHILD_SESSION removed; a `claude -p` or SDK run
+// started from within a session inherits the entrypoint, but with either.
 const VSCODE_ENTRYPOINT = 'claude-vscode'
 
 type LaunchFacts = {
   isInteractive: boolean
   entrypoint?: string
+  claudeCode?: string
   childSession?: string
   envEffort?: string
   cmdline?: string
@@ -98,7 +102,7 @@ type LaunchFacts = {
 // launch was left as (null: routed), undefined when nothing is recorded; a
 // session routed at its first launch stays routed when resumed with `--effort`.
 export function skipReason(launch: LaunchFacts): string | null {
-  const inVSCode = launch.entrypoint === VSCODE_ENTRYPOINT && !launch.childSession
+  const inVSCode = launch.entrypoint === VSCODE_ENTRYPOINT && !launch.claudeCode && !launch.childSession
   if (!launch.isInteractive && !inVSCode) return 'claude -p'
   if (launch.envEffort) return 'CLAUDE_CODE_EFFORT_LEVEL'
   if (!flagged(argsOf(launch.cmdline), '--effort')) return null
@@ -119,12 +123,12 @@ export function noticeOf(text: string): string | null {
   return NOTICES.find(([frame]) => frame.test(text))?.[1] ?? null
 }
 
-// CRLF reads as LF; full-width digits and letters as ASCII; a circled
+// CRLF reads as LF; full-width digits, letters, # and - as ASCII; a circled
 // number as "1.".
 function normalize(text: string): string {
   return text
     .replace(/\r\n?/g, '\n')
-    .replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[０-９Ａ-Ｚａ-ｚ＃－]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .replace(/[①-⑳]/g, c => `${c.charCodeAt(0) - 0x2460 + 1}.`)
 }
 
@@ -168,6 +172,60 @@ export function optionsOf(answer: string): Option[] {
   return last
 }
 
+const LABEL = String.raw`(?:[A-Z]-?\d{1,3}|#\d{1,4})(?![A-Za-z0-9]|-\d)`
+const LABEL_LINE = new RegExp(String.raw`^\s*(#{1,6}\s)?[^\p{L}\p{N}#]*(?:\d{1,2}[.)]\s+[^\p{L}\p{N}#]*|\[x\]\s*[^\p{L}\p{N}#]*)?(${LABEL})(.*)$`, 'u')
+const LABELS = new RegExp(String.raw`(?<![A-Za-z0-9#-])${LABEL}`, 'g')
+
+// The items the answer labels at the start of a line ("- **A-3** …",
+// "| Q46 | …", "### #1 …"), each with the lines after it. An item ends at the
+// next one, a heading or a rule, and at a blank line unless a heading labels it.
+export function namedOf(answer: string): Option[] {
+  const items: { key: string; lines: string[]; isHeading: boolean }[] = []
+  let open = false
+  let inCode = false
+  for (const raw of normalize(answer).split('\n')) {
+    if (/^\s*(```|~~~)/.test(raw)) {
+      inCode = !inCode
+      continue
+    }
+    if (inCode) continue
+    const found = LABEL_LINE.exec(raw)
+    if (found) {
+      items.push({ key: found[2]!, lines: [found[3]!], isHeading: found[1] !== undefined })
+      open = true
+      continue
+    }
+    const item = items[items.length - 1]
+    if (!open || item === undefined) continue
+    const isBlank = raw.trim() === ''
+    if (/^\s*(?:#{1,6}\s|(?:-{3,}|\*{3,}|_{3,})\s*$)/.test(raw) || (isBlank && !item.isHeading)) open = false
+    else if (!isBlank && item.lines.length <= NAMED_MORE_LINES) item.lines.push(raw)
+  }
+  return mergeNamed(
+    [],
+    items.map(({ key, lines }) => ({
+      key,
+      text: cleanOption(lines.join(' ').replace(/^\]\([^)]*\)/, '').replace(/^[\s*`|:：.．、,)）\]】-]+/, '')),
+    })),
+  )
+}
+
+// One entry a label, the longest text: a mention ("A-3 だけ…", a summary
+// table's row) is shorter than the item itself.
+export function mergeNamed(before: readonly Option[], after: readonly Option[]): Option[] {
+  const named = new Map<string, string>()
+  for (const { key, text } of [...before, ...after]) {
+    if (text.length > (named.get(key)?.length ?? 0)) named.set(key, text)
+  }
+  return [...named].slice(-MAX_NAMED).map(([key, text]) => ({ key, text }))
+}
+
+// The labelled items the request names.
+function pickedOf(request: string, named: readonly Option[]): Option[] {
+  const keys = new Set(normalize(request).match(LABELS) ?? [])
+  return named.filter(one => keys.has(one.key)).slice(0, MAX_OPTIONS)
+}
+
 // Code and stack traces become markers: the signal stays, the tokens go.
 export function compact(text: string): string {
   return text
@@ -199,15 +257,16 @@ export function head(text: string, chars = PREV_REQUEST_CHARS): string {
 }
 
 // What the classifier reads: the rubric, short excerpts of the previous turn
-// and the options it offered, then this request, compacted and clipped to its
-// head and tail.
+// with the items this request names in it and the options it offered, then this
+// request, compacted and clipped to its head and tail.
 export function compose(request: string, prev: Prev | null): string {
   const lines = [RUBRIC]
+  const text = compact(request)
   if (prev) {
     lines.push(`[prev_request] ${prev.request}`, `[prev_answer_tail] ${prev.answerTail}`)
-    if (prev.options.length > 0) lines.push(`[prev_options] ${prev.options.map(one => `${one.key}: ${one.text}`).join(' | ')}`)
+    const options = [...pickedOf(text, prev.named ?? []), ...prev.options]
+    if (options.length > 0) lines.push(`[prev_options] ${options.map(one => `${one.key}: ${one.text}`).join(' | ')}`)
   }
-  const text = compact(request)
   const clipped =
     text.length <= REQUEST_HEAD_CHARS + REQUEST_TAIL_CHARS
       ? text

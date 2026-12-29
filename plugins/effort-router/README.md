@@ -3,7 +3,7 @@
 プロンプトごとに、メインスレッドの effort を low / medium / high / xhigh から選ぶ mod。モデルは変えない。
 
 - 判定は Claude Haiku が1回行う (4秒で打ち切り)。軸は作業量ではなく「答えがどれだけ不確かか・見落としの損がどれだけ大きいか」
-- 判定するのは入力の形ではなく、入力が頼んでいる作業。同意 (「OK」)・確認・一覧からの選択 (「2で」) は、前の回答のどの作業を指しているかを読んで、その作業で判定する
+- 判定するのは入力の形ではなく、入力が頼んでいる作業。同意 (「OK」)・確認・一覧からの選択 (「2で」)・番号での指定 (「A-3 おけ」) は、前の回答のどの作業を指しているかを読んで、その作業で判定する
 - 何の作業か読めない入力 (前の会話がないときの「続けて」など) は、Haiku が `unknown` と答え、設定の既定値で動く (初期値はセッションの effort のまま)
 - 依頼ではない入力 (完了通知・サブエージェントの報告・plugin のメッセージ) は判定せず、前の段階を引き継ぐ
 - 起動時に effort が決まっているセッション (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`・`--effort`) では何もしない。`--bg` では `--effort` が効かないので、`--settings` の `env` で `CLAUDE_CODE_EFFORT_LEVEL` を渡す (下の表)。VS Code 拡張のセッションは SDK と同じ形で起動するが、判定する
@@ -18,7 +18,7 @@
 ```mermaid
 flowchart TD
   S[session.start] --> P{"対話ではない<br/>(claude -p・SDK)"}
-  P -- はい --> V{"VS Code 拡張<br/>(CLAUDE_CODE_ENTRYPOINT=claude-vscode<br/>かつ CLAUDE_CODE_CHILD_SESSION なし)"}
+  P -- はい --> V{"VS Code 拡張<br/>(CLAUDE_CODE_ENTRYPOINT=claude-vscode<br/>かつ CLAUDECODE・CLAUDE_CODE_CHILD_SESSION なし)"}
   V -- いいえ --> K[何もしない<br/>起動時の effort のまま]
   V -- はい --> E
   P -- いいえ --> E{CLAUDE_CODE_EFFORT_LEVEL<br/>が設定済み}
@@ -50,7 +50,7 @@ flowchart TD
 | `CLAUDE_CODE_EFFORT_LEVEL=xhigh claude --resume <id>` | 何もしない (その起動だけ。記録は変えない) | 自動判定が有効だったセッションを固定し直したいとき |
 
 - `--effort` は claude プロセス (`CLAUDE_PID`) の引数を読んで判定する (Linux は `/proc`、macOS は `ps`)。macOS での動作は確かめていない。`ps` の場合は、プロンプトの文中に ` --effort ` を含むだけでも指定ありとみなす
-- VS Code 拡張かどうかは環境変数で見る。拡張は `CLAUDE_CODE_ENTRYPOINT=claude-vscode` を付け、`CLAUDE_CODE_CHILD_SESSION` を消して claude を起動する (拡張 2.1.266 で確認)。セッションの Bash などから動かした `claude -p`・SDK は `CLAUDE_CODE_ENTRYPOINT` を引き継ぐが、`CLAUDE_CODE_CHILD_SESSION` も付くので対象外になる (2.1.348 で確認)。Claude Desktop・Orca のチャットなど、ほかの SDK の使い手は対象外のまま
+- VS Code 拡張かどうかは環境変数で見る。拡張は `CLAUDE_CODE_ENTRYPOINT=claude-vscode` を付け、`CLAUDECODE`・`CLAUDE_CODE_CHILD_SESSION` を消して claude を起動する (拡張 2.1.266 で確認)。セッションの中から動かした `claude -p`・SDK は `CLAUDE_CODE_ENTRYPOINT` を引き継ぐが、`CLAUDECODE` か `CLAUDE_CODE_CHILD_SESSION` が残っていれば対象外になる。Bash・フック・ステータスラインの子には両方、MCP サーバーの子には `CLAUDECODE` だけが付く (2.1.351 で確認)。どちらも付かない子 (プラグインの `$.process.run` など) や、どちらも消してから起動したものは VS Code のセッションとみなす。Claude Desktop・Orca のチャットなど、ほかの SDK の使い手は対象外のまま
 - `--bg` のセッションは daemon が待機させていたプロセスに割り当てられるので、`claude --bg` に付けた `--effort` はプロセスの引数に残らず、起動したシェルの `CLAUDE_CODE_EFFORT_LEVEL` もセッションに届かない。`--settings` の `env` で渡した `CLAUDE_CODE_EFFORT_LEVEL` は届き、その値で動く (2.1.336 で確認)
 - 最初の起動で自動判定が有効だったか・`--effort` で固定したかは、セッション ID ごとに `$.store` に残す。再開した順に直近500件を残す。`/clear` で変わった ID にも、その起動のときの扱いを残す
 - 記録がないセッション (1.0.1 より前に始めたもの) は、`--effort` 付きで再開すると何もしない。`--effort` を付けずに一度 `claude --resume <id>` で開くと「自動判定が有効」と記録され、以後は `--effort` 付きの再開でも判定する
@@ -68,13 +68,14 @@ flowchart TD
 | `/effort-router log clear` | 判定ログを消す |
 | `/effort-router eval` | 想定の effort を書いた事例を判定し、想定と違ったものを出す (下の「判定の確かめ方」) |
 
-- `/effort` は選び方で扱いが変わる。`/effort` が会話に残す出力 (`Set effort level to low (this session only)` など) で見分ける (2.1.348 で確認)
+- `/effort` は選び方で扱いが変わる。`/effort` が会話に残す出力の1行目で見分ける (`Set effort level to low (this session only)` など。2.1.351 で確認)。`set`・`effort`・段階名を含む行だけを見るので、ヘルプ・打ち間違い・`ultracode` の出力では何も変えない
 
   | `/effort` での選び方 | 結果 |
   | --- | --- |
   | `s` (use this session only) | そのセッションでは判定をやめ、選んだ effort で動く。`/effort-router on` か、`/effort` での保存で再開する |
-  | `enter` (save)・`/effort low` と直接打つ | 判定を続ける。保存した effort は、判定が段階を決めないターン (`unknownEffort` が `session` のときの unknown など) で使われる |
+  | `enter` (save)・`/effort low` や `/effort auto` と直接打つ | 判定を続ける。保存した effort は、判定が段階を決めないターン (`unknownEffort` が `session` のときの unknown など) で使われる |
   | `esc` | 何も変えない |
+  | 上のどちらとも読めない設定の出力 (文言が変わったとき) | `s` と同じく判定をやめ、ステータスに `set by /effort (output not recognized)` と出す |
 
   - 判定をやめた状態は、`/clear` や別のセッションの再開をしても、プロセスが終わるまで続く
   - VS Code 拡張の effort の選択は保存しかなく、`/effort` も通らないので、判定は続く
@@ -103,6 +104,7 @@ flowchart TD
 | `high (task notice, kept)` など | 判定せずに前の段階を引き継いだ。`error`・`unsure` は判定に失敗したとき |
 | `high (session effort)` | 引き継ぐ段階がない、または判定が効かないので、セッションの effort のまま動いている |
 | `set by /effort for this session` | `/effort` の「このセッションだけ」で判定をやめている (`/effort-router on` で再開) |
+| `set by /effort (output not recognized)` | `/effort` の出力から選び方を読めず、判定をやめている (`/effort-router on` で再開) |
 | `left as launched (--effort)` | 起動時の指定を尊重して何もしていない。括弧内は理由 (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`) |
 | `off (/effort applies)` | 無効 |
 | `not routed (claude-opus-4-1)` | 対象外のモデル (Opus / Sonnet / Haiku 5.5 以降、Fable / Mythos 5.1 以降だけが対象) |
@@ -120,19 +122,19 @@ max は選ばない。Haiku に送る基準・指示は `hooks/rubric.ts` にま
 
 ### 判定の確かめ方
 
-`evals/cases.ts` に、事例ごとに想定の effort を書いてある (41件)。`/effort-router eval` で全件を Haiku に判定させ、想定と違ったものを出す。
+`evals/cases.ts` に、事例ごとに想定の effort を書いてある (51件)。`/effort-router eval` で全件を Haiku に判定させ、想定と違ったものを出す。
 
-- Haiku を41回呼び、1分ほどかかる。`claude plugin test` では流さない
-- LLM の判定なので、全件が想定どおりになることは求めない。2026-12 時点で 35〜38/41 件
+- Haiku を51回呼び、1分ほどかかる。`claude plugin test` では流さない
+- LLM の判定なので、全件が想定どおりになることは求めない。2026-12 時点で 47〜49/51 件
 - 外れが増えていないかを、判定基準を変える前後で比べる
 
 ## 費用・待ち時間・送るデータ
 
 | 項目 | 内容 |
 | --- | --- |
-| 呼ぶとき | 依頼のターンごとに Haiku を1回 (利用者のプラン内、入力は1千トークン前後。前の回答に一覧があると最大1,500字ほど増える)。依頼ではない入力では呼ばない |
+| 呼ぶとき | 依頼のターンごとに Haiku を1回 (利用者のプラン内、入力は1千トークン前後。前の回答の一覧と、番号で指した項目で、それぞれ最大1,500字ほど増える)。依頼ではない入力では呼ばない |
 | 待ち時間 | 判定が終わるまでターンが始まらない。実測で1〜1.3秒、4秒で打ち切って前の段階を引き継ぐ |
-| Haiku に送るもの | 判定基準、今回の依頼 (冒頭600字 + 末尾200字、コードは行数の印に置換)、前の依頼の冒頭100字、前の回答の末尾300字、前の回答に一覧があればその項目 (1件150字まで、10件まで) |
+| Haiku に送るもの | 判定基準、今回の依頼 (冒頭600字 + 末尾200字、コードは行数の印に置換)、前の依頼の冒頭100字、前の回答の末尾300字、前の回答に一覧があればその項目 (1件150字まで、10件まで)。依頼に `A-3`・`Q46`・`#1` の形の番号があり、前の回答にその番号で始まる行があれば、その項目も (行と続く3行まで、同じ上限) |
 | 送らないもの | 会話履歴、ファイルの中身、ツールの結果 |
 | 手元に残るもの | `$.store` (PC 全体で共有): on / off、直近200ターンの判定ログ (依頼の冒頭40字を含む)、直近500セッションの ID と最初の起動で自動判定が有効だったか |
 

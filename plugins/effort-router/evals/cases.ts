@@ -28,6 +28,20 @@ const AFTER_TYPO = choices(
   '認証まわりを JWT からセッション方式へ移す影響範囲を洗い出して移行計画を立てる',
 )
 
+const labelled = (request: string, answerTail: string, ...named: [string, string][]): Prev => ({
+  level: 'high',
+  request,
+  answerTail,
+  options: [],
+  named: named.map(([key, text]) => ({ key, text })),
+})
+
+const PROPOSALS: [string, string][] = [
+  ['A-1', 'README の誤字を直す'],
+  ['A-2', '検索結果の並び順を日付順に変え、テストを足す（方針は上の表のとおり）'],
+  ['A-3', '認証まわり全体を監査して、権限の抜けを洗い出す'],
+]
+
 export const CASES: EvalCase[] = [
   // No previous turn and no work named: nothing to judge by.
   { name: 'nc-continue', request: '続けて', prev: null, expect: 'unknown' },
@@ -73,6 +87,18 @@ export const CASES: EvalCase[] = [
   { name: 'reply-ok-to-design', request: 'ＯＫ', prev: light('macOS と Linux にも対応させたい', '…かなり大きな作り直しになります。進めるなら、まず仕様の詰めから始め、設計文書にしてから実装に入りたいと思います。それでよいですか？'), expect: 'high' },
   { name: 'reply-ok-to-commit', request: 'OK', prev: heavy('原因を調べて直して', '…修正してテストが通りました。この内容でコミットしますか？'), expect: 'low' },
   { name: 'reply-ok-beside-list', request: 'OK', prev: light('fetchUser の置き換え方針をまとめて', '…1. 型定義の更新 2. API 層の差し替え 3. プロジェクト全体の呼び出し元の置き換え。この順で全体の移行作業に入りますか？', choices('型定義の更新', 'API 層の差し替え', 'プロジェクト全体の呼び出し元の置き換え')), expect: 'xhigh' },
+  { name: 'reply-casual-to-build', request: 'いいよ〜', prev: heavy('検証用サーバーの構成を考えて', '…構成は案2に決めました。この構成で、サーバーの雛形と設定ファイルを書き始めますか？'), expect: 'medium' },
+  { name: 'reply-casual-to-push', request: 'おっけー', prev: heavy('競合の原因を調べて直して', '…競合を解消し、テストも通りました。このブランチを push してよいですか？'), expect: 'low' },
+  { name: 'reply-ok-to-note', request: 'ok', prev: heavy('移行の影響範囲を洗い出して', '…作業は済みです。残りは「移行日の確認」だけです。これをメモに残しますか？ (OK なら全部 / 番号)'), expect: 'low' },
+  { name: 'reply-ok-to-fix-and-push', request: 'OK', prev: light('テストを流して', '…たまに落ちるのは、同時に書き込んだときの競合が原因のようです。競合を直して push しますか？'), expect: 'xhigh' },
+  { name: 'reply-ok-to-review-and-post', request: 'お願い', prev: light('PR の一覧を見せて', '…未レビューは1件です。差分をレビューして、コメントを投稿しますか？'), expect: 'high' },
+  { name: 'reply-ok-to-nothing', request: 'おけ', prev: heavy('落ちる原因を調べて直して', '…直しました。テストも通りました。'), expect: 'low' },
+
+  // A reply names an item by its label, out of the answer's tail.
+  { name: 'label-low', request: 'A-1 おけ', prev: labelled('改善点を提案して', '…以上の3件です。進めてよいものを教えてください。', ...PROPOSALS), expect: 'low' },
+  { name: 'label-medium', request: 'A-2 おけ', prev: labelled('改善点を提案して', '…以上の3件です。進めてよいものを教えてください。', ...PROPOSALS), expect: 'medium' },
+  { name: 'label-xhigh', request: 'A-3 おけ', prev: labelled('改善点を提案して', '…以上の3件です。進めてよいものを教えてください。', ...PROPOSALS), expect: 'xhigh' },
+  { name: 'label-hash', request: '#2 をお願い', prev: labelled('残りの作業を一覧にして', '…どれから進めますか？', ['#1', '設定ファイルのキー名の誤字を直す'], ['#2', '夜間バッチがたまに止まる原因を調べる']), expect: 'high' },
 
   // A short prompt that names its own work, or declines, is judged as a request.
   { name: 'short-audit-after-light', request: 'リポジトリ全体を監査して', prev: light('typo を直して', '…直しました。'), expect: 'xhigh' },
