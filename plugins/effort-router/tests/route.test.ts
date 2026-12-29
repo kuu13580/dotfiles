@@ -152,7 +152,10 @@ describe('route', () => {
     expect(skipReason(vscode)).toBeNull()
     expect(skipReason({ ...vscode, cmdline: 'claude\x1f--effort\x1fhigh\x1f' })).toBe('--effort')
     expect(skipReason({ ...vscode, envEffort: 'high' })).toBe('CLAUDE_CODE_EFFORT_LEVEL')
-    // a run started from a session's tools inherits the entrypoint, with CLAUDE_CODE_CHILD_SESSION
+    // a run started from a session's tools, hooks or status line inherits the entrypoint, with both
+    expect(skipReason({ ...vscode, claudeCode: '1', childSession: '1' })).toBe('claude -p')
+    // from its MCP servers, with CLAUDECODE alone
+    expect(skipReason({ ...vscode, claudeCode: '1' })).toBe('claude -p')
     expect(skipReason({ ...vscode, childSession: '1' })).toBe('claude -p')
     expect(skipReason({ isInteractive: false, entrypoint: 'sdk-ts' })).toBe('claude -p')
   })

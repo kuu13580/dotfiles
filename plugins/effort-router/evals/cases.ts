@@ -73,6 +73,12 @@ export const CASES: EvalCase[] = [
   { name: 'reply-ok-to-design', request: 'ＯＫ', prev: light('macOS と Linux にも対応させたい', '…かなり大きな作り直しになります。進めるなら、まず仕様の詰めから始め、設計文書にしてから実装に入りたいと思います。それでよいですか？'), expect: 'high' },
   { name: 'reply-ok-to-commit', request: 'OK', prev: heavy('原因を調べて直して', '…修正してテストが通りました。この内容でコミットしますか？'), expect: 'low' },
   { name: 'reply-ok-beside-list', request: 'OK', prev: light('fetchUser の置き換え方針をまとめて', '…1. 型定義の更新 2. API 層の差し替え 3. プロジェクト全体の呼び出し元の置き換え。この順で全体の移行作業に入りますか？', choices('型定義の更新', 'API 層の差し替え', 'プロジェクト全体の呼び出し元の置き換え')), expect: 'xhigh' },
+  { name: 'reply-casual-to-build', request: 'いいよ〜', prev: heavy('検証用サーバーの構成を考えて', '…構成は案2に決めました。この構成で、サーバーの雛形と設定ファイルを書き始めますか？'), expect: 'medium' },
+  { name: 'reply-casual-to-push', request: 'おっけー', prev: heavy('競合の原因を調べて直して', '…競合を解消し、テストも通りました。このブランチを push してよいですか？'), expect: 'low' },
+  { name: 'reply-ok-to-note', request: 'ok', prev: heavy('移行の影響範囲を洗い出して', '…作業は済みです。残りは「移行日の確認」だけです。これをメモに残しますか？ (OK なら全部 / 番号)'), expect: 'low' },
+  { name: 'reply-ok-to-fix-and-push', request: 'OK', prev: light('テストを流して', '…たまに落ちるのは、同時に書き込んだときの競合が原因のようです。競合を直して push しますか？'), expect: 'xhigh' },
+  { name: 'reply-ok-to-review-and-post', request: 'お願い', prev: light('PR の一覧を見せて', '…未レビューは1件です。差分をレビューして、コメントを投稿しますか？'), expect: 'high' },
+  { name: 'reply-ok-to-nothing', request: 'おけ', prev: heavy('落ちる原因を調べて直して', '…直しました。テストも通りました。'), expect: 'low' },
 
   // A short prompt that names its own work, or declines, is judged as a request.
   { name: 'short-audit-after-light', request: 'リポジトリ全体を監査して', prev: light('typo を直して', '…直しました。'), expect: 'xhigh' },

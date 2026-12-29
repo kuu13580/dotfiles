@@ -18,7 +18,7 @@
 ```mermaid
 flowchart TD
   S[session.start] --> P{"対話ではない<br/>(claude -p・SDK)"}
-  P -- はい --> V{"VS Code 拡張<br/>(CLAUDE_CODE_ENTRYPOINT=claude-vscode<br/>かつ CLAUDE_CODE_CHILD_SESSION なし)"}
+  P -- はい --> V{"VS Code 拡張<br/>(CLAUDE_CODE_ENTRYPOINT=claude-vscode<br/>かつ CLAUDECODE・CLAUDE_CODE_CHILD_SESSION なし)"}
   V -- いいえ --> K[何もしない<br/>起動時の effort のまま]
   V -- はい --> E
   P -- いいえ --> E{CLAUDE_CODE_EFFORT_LEVEL<br/>が設定済み}
@@ -50,7 +50,7 @@ flowchart TD
 | `CLAUDE_CODE_EFFORT_LEVEL=xhigh claude --resume <id>` | 何もしない (その起動だけ。記録は変えない) | 自動判定が有効だったセッションを固定し直したいとき |
 
 - `--effort` は claude プロセス (`CLAUDE_PID`) の引数を読んで判定する (Linux は `/proc`、macOS は `ps`)。macOS での動作は確かめていない。`ps` の場合は、プロンプトの文中に ` --effort ` を含むだけでも指定ありとみなす
-- VS Code 拡張かどうかは環境変数で見る。拡張は `CLAUDE_CODE_ENTRYPOINT=claude-vscode` を付け、`CLAUDE_CODE_CHILD_SESSION` を消して claude を起動する (拡張 2.1.266 で確認)。セッションの Bash などから動かした `claude -p`・SDK は `CLAUDE_CODE_ENTRYPOINT` を引き継ぐが、`CLAUDE_CODE_CHILD_SESSION` も付くので対象外になる (2.1.348 で確認)。Claude Desktop・Orca のチャットなど、ほかの SDK の使い手は対象外のまま
+- VS Code 拡張かどうかは環境変数で見る。拡張は `CLAUDE_CODE_ENTRYPOINT=claude-vscode` を付け、`CLAUDECODE`・`CLAUDE_CODE_CHILD_SESSION` を消して claude を起動する (拡張 2.1.266 で確認)。セッションの中から動かした `claude -p`・SDK は `CLAUDE_CODE_ENTRYPOINT` を引き継ぐが、`CLAUDECODE` か `CLAUDE_CODE_CHILD_SESSION` が残っていれば対象外になる。Bash・フック・ステータスラインの子には両方、MCP サーバーの子には `CLAUDECODE` だけが付く (2.1.351 で確認)。どちらも付かない子 (プラグインの `$.process.run` など) や、どちらも消してから起動したものは VS Code のセッションとみなす。Claude Desktop・Orca のチャットなど、ほかの SDK の使い手は対象外のまま
 - `--bg` のセッションは daemon が待機させていたプロセスに割り当てられるので、`claude --bg` に付けた `--effort` はプロセスの引数に残らず、起動したシェルの `CLAUDE_CODE_EFFORT_LEVEL` もセッションに届かない。`--settings` の `env` で渡した `CLAUDE_CODE_EFFORT_LEVEL` は届き、その値で動く (2.1.336 で確認)
 - 最初の起動で自動判定が有効だったか・`--effort` で固定したかは、セッション ID ごとに `$.store` に残す。再開した順に直近500件を残す。`/clear` で変わった ID にも、その起動のときの扱いを残す
 - 記録がないセッション (1.0.1 より前に始めたもの) は、`--effort` 付きで再開すると何もしない。`--effort` を付けずに一度 `claude --resume <id>` で開くと「自動判定が有効」と記録され、以後は `--effort` 付きの再開でも判定する
@@ -68,13 +68,14 @@ flowchart TD
 | `/effort-router log clear` | 判定ログを消す |
 | `/effort-router eval` | 想定の effort を書いた事例を判定し、想定と違ったものを出す (下の「判定の確かめ方」) |
 
-- `/effort` は選び方で扱いが変わる。`/effort` が会話に残す出力 (`Set effort level to low (this session only)` など) で見分ける (2.1.348 で確認)
+- `/effort` は選び方で扱いが変わる。`/effort` が会話に残す出力の1行目で見分ける (`Set effort level to low (this session only)` など。2.1.351 で確認)。`set`・`effort`・段階名を含む行だけを見るので、ヘルプ・打ち間違い・`ultracode` の出力では何も変えない
 
   | `/effort` での選び方 | 結果 |
   | --- | --- |
   | `s` (use this session only) | そのセッションでは判定をやめ、選んだ effort で動く。`/effort-router on` か、`/effort` での保存で再開する |
-  | `enter` (save)・`/effort low` と直接打つ | 判定を続ける。保存した effort は、判定が段階を決めないターン (`unknownEffort` が `session` のときの unknown など) で使われる |
+  | `enter` (save)・`/effort low` や `/effort auto` と直接打つ | 判定を続ける。保存した effort は、判定が段階を決めないターン (`unknownEffort` が `session` のときの unknown など) で使われる |
   | `esc` | 何も変えない |
+  | 上のどちらとも読めない設定の出力 (文言が変わったとき) | `s` と同じく判定をやめ、ステータスに `set by /effort (output not recognized)` と出す |
 
   - 判定をやめた状態は、`/clear` や別のセッションの再開をしても、プロセスが終わるまで続く
   - VS Code 拡張の effort の選択は保存しかなく、`/effort` も通らないので、判定は続く
@@ -103,6 +104,7 @@ flowchart TD
 | `high (task notice, kept)` など | 判定せずに前の段階を引き継いだ。`error`・`unsure` は判定に失敗したとき |
 | `high (session effort)` | 引き継ぐ段階がない、または判定が効かないので、セッションの effort のまま動いている |
 | `set by /effort for this session` | `/effort` の「このセッションだけ」で判定をやめている (`/effort-router on` で再開) |
+| `set by /effort (output not recognized)` | `/effort` の出力から選び方を読めず、判定をやめている (`/effort-router on` で再開) |
 | `left as launched (--effort)` | 起動時の指定を尊重して何もしていない。括弧内は理由 (`claude -p`・`CLAUDE_CODE_EFFORT_LEVEL`) |
 | `off (/effort applies)` | 無効 |
 | `not routed (claude-opus-4-1)` | 対象外のモデル (Opus / Sonnet / Haiku 5.5 以降、Fable / Mythos 5.1 以降だけが対象) |
@@ -120,10 +122,10 @@ max は選ばない。Haiku に送る基準・指示は `hooks/rubric.ts` にま
 
 ### 判定の確かめ方
 
-`evals/cases.ts` に、事例ごとに想定の effort を書いてある (41件)。`/effort-router eval` で全件を Haiku に判定させ、想定と違ったものを出す。
+`evals/cases.ts` に、事例ごとに想定の effort を書いてある (47件)。`/effort-router eval` で全件を Haiku に判定させ、想定と違ったものを出す。
 
-- Haiku を41回呼び、1分ほどかかる。`claude plugin test` では流さない
-- LLM の判定なので、全件が想定どおりになることは求めない。2026-12 時点で 35〜38/41 件
+- Haiku を47回呼び、1分ほどかかる。`claude plugin test` では流さない
+- LLM の判定なので、全件が想定どおりになることは求めない。2026-12 時点で 43〜44/47 件
 - 外れが増えていないかを、判定基準を変える前後で比べる
 
 ## 費用・待ち時間・送るデータ

@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-29
+
+### Fixed
+
+- 「OK」「いいよ」のような短い同意を、重い側に判定しがちだった。同意は前の回答の末尾で提案した次の作業で判定し、push・投稿・保存だけへの同意は low とすることを、判定基準に書いた
+- VS Code 拡張のセッションの MCP サーバーから動かした `claude -p`・SDK を、VS Code 拡張のセッションとみなして判定していた。`CLAUDECODE` があるときも対象外にする
+- `/effort` の出力の文言や形が変わると、「このセッションだけ」を選んでも判定が止まらないおそれがあった。1行目の語で見分け、`set`・`effort`・段階名を含むのに保存とも「このセッションだけ」とも読めないときは判定をやめてステータスに出す
+
 ## [1.1.0] - 2026-12-16
 
 ### Changed

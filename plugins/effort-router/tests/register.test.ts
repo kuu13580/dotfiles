@@ -109,12 +109,17 @@ async function turn(
 const command = (name: string) => ($: Engine, args: string) =>
   $.command.run({ command: name, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
 const run = command('effort-router')
-// /effort as the conversation keeps its answer: set for this session alone,
-// saved, or closed with esc.
+// A command's rows as the conversation keeps them: its name, then its answer.
+const commandRows = async ($: Engine, name: string, out: string, content: 'blocks' | 'string' = 'blocks') => {
+  for (const text of [`<command-name>/${name}</command-name>\n<command-args></command-args>`, `<local-command-stdout>${out}</local-command-stdout>`]) {
+    const message = { type: 'user', role: 'user', content: content === 'string' ? text : [{ type: 'text', text }] }
+    await $.session.append({ message, door: 'command', origin: { kind: 'unclassified' }, uuid: `u${++ids}` } as never)
+  }
+}
+// /effort set for this session alone, saved, or closed with esc.
 const effort = ($: Engine, how: 'alone' | 'saved' | 'cancel', level = 'high') => {
   const out = { alone: `Set effort level to ${level} (this session only): …`, saved: `Set effort level to ${level} (saved as your default for new sessions): …`, cancel: 'Cancelled' }[how]
-  const message = { type: 'user', role: 'user', content: [{ type: 'text', text: `<local-command-stdout>${out}</local-command-stdout>` }] } as const
-  return $.session.append({ message, door: 'command', origin: { kind: 'unclassified' }, uuid: `u${++ids}` } as never)
+  return commandRows($, 'effort', out)
 }
 
 const LONG = 'この関数の命名だけ確認したいのですが問題ないでしょうか'
@@ -307,10 +312,41 @@ describe('effort-router', () => {
     const seen = world(on, ['medium', 'low'])
     await turn($, LONG)
     await effort($, 'cancel')
-    const message = { type: 'user', role: 'user', content: [{ type: 'text', text: '<local-command-stdout>Set effort level to low (this session only)</local-command-stdout>' }] }
-    await $.session.append({ message, door: 'command', origin: { kind: 'unclassified' }, uuid: 'sub', agentId: 'a1' } as never)
+    for (const text of ['<command-name>/effort</command-name>', '<local-command-stdout>Set effort level to low (this session only)</local-command-stdout>']) {
+      const message = { type: 'user', role: 'user', content: [{ type: 'text', text }] }
+      await $.session.append({ message, door: 'command', origin: { kind: 'unclassified' }, uuid: `sub${++ids}`, agentId: 'a1' } as never)
+    }
     await turn($, LONG)
     expect(seen.sent).toEqual(['medium', 'low'])
+  })
+
+  test('/effort answers worded otherwise or kept as a string are told apart', async ($, on) => {
+    const seen = world(on, ['medium'])
+    await commandRows($, 'effort', 'Set effort level to low (this session only): …', 'string')
+    expect(seen.status.at(-1)).toBe('set by /effort for this session')
+    await commandRows($, 'effort', '✓ Effort set to medium, saved as default')
+    expect(seen.status.at(-1)).toBe('on, waiting for the next prompt')
+    await commandRows($, 'effort', 'Set effort level to low (this session only): …')
+    await commandRows($, 'effort', 'Effort level set to auto')
+    expect(seen.status.at(-1)).toBe('on, waiting for the next prompt')
+    await commandRows($, 'effort', 'Set effort level to auto (this session only)')
+    expect(seen.status.at(-1)).toBe('set by /effort for this session')
+    await commandRows($, 'effort', 'Effort level set to high for now')
+    expect(seen.status.at(-1)).toBe('set by /effort (output not recognized)')
+    await turn($, LONG, { effort: 'high' })
+    expect(seen.inputs).toEqual([])
+    expect((await run($, 'on')).text).toContain('on (picks')
+  })
+
+  test('/effort answers that set no level and other commands keep routing', async ($, on) => {
+    const seen = world(on, ['medium'])
+    await commandRows($, 'effort', 'Usage: /effort [low|medium|high|xhigh|max|auto|ultracode [on|off]]\nUltracode (any effort level, this session only):')
+    await commandRows($, 'effort', 'Unknown option: foo. Options: low, medium, high, xhigh, max, auto, ultracode [on|off]')
+    await commandRows($, 'effort', 'Ultracode on (this session only): dynamic workflows on every task. Effort stays medium.')
+    await commandRows($, 'effort', 'Ultracode on (this session only): dynamic workflows on every task. Effort set to medium.')
+    await commandRows($, 'other', 'Set effort level to low (this session only): …')
+    await turn($, LONG)
+    expect(seen.sent).toEqual(['medium'])
   })
 
   test('/effort for this session alone mid-turn holds from the next request', async ($, on) => {
@@ -443,6 +479,16 @@ describe('effort-router', () => {
   test('a -p run started from a VS Code session is left as launched', async ($, on) => {
     const seen = world(on, ['low'])
     mock.env(on, { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', CLAUDE_CODE_CHILD_SESSION: '1' })
+    const ran = launch(on, '')
+    await $.session.start({ cwd: '/w', surface: null, isInteractive: false })
+    await turn($, LONG)
+    expect(seen.inputs).toEqual([])
+    expect(ran).toEqual([])
+  })
+
+  test('a -p run started from an MCP server of a VS Code session is left as launched', async ($, on) => {
+    const seen = world(on, ['low'])
+    mock.env(on, { CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', CLAUDECODE: '1' })
     const ran = launch(on, '')
     await $.session.start({ cwd: '/w', surface: null, isInteractive: false })
     await turn($, LONG)

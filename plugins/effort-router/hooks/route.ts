@@ -79,13 +79,14 @@ export function isResumed(cmdline: string | undefined): boolean {
 
 // The VS Code extension runs a person's session the way the SDK does, not
 // interactive to the engine. It launches with CLAUDE_CODE_ENTRYPOINT set and
-// CLAUDE_CODE_CHILD_SESSION removed; a `claude -p` or SDK run started from a
-// session's tools inherits the entrypoint, but with CLAUDE_CODE_CHILD_SESSION.
+// CLAUDECODE and CLAUDE_CODE_CHILD_SESSION removed; a `claude -p` or SDK run
+// started from within a session inherits the entrypoint, but with either.
 const VSCODE_ENTRYPOINT = 'claude-vscode'
 
 type LaunchFacts = {
   isInteractive: boolean
   entrypoint?: string
+  claudeCode?: string
   childSession?: string
   envEffort?: string
   cmdline?: string
@@ -98,7 +99,7 @@ type LaunchFacts = {
 // launch was left as (null: routed), undefined when nothing is recorded; a
 // session routed at its first launch stays routed when resumed with `--effort`.
 export function skipReason(launch: LaunchFacts): string | null {
-  const inVSCode = launch.entrypoint === VSCODE_ENTRYPOINT && !launch.childSession
+  const inVSCode = launch.entrypoint === VSCODE_ENTRYPOINT && !launch.claudeCode && !launch.childSession
   if (!launch.isInteractive && !inVSCode) return 'claude -p'
   if (launch.envEffort) return 'CLAUDE_CODE_EFFORT_LEVEL'
   if (!flagged(argsOf(launch.cmdline), '--effort')) return null
